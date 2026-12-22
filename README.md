@@ -1,5 +1,5 @@
 # grouper-client
-This class provides a client for interacting with the Grouper API. It allows for 
+This package provides a client for interacting with the Grouper API. It allows for 
 managing groups, users, and memberships within a Grouper environment. The client 
 supports operations such as retrieving groups, checking group or user existence, 
 managing group memberships, and creating or deleting groups.
@@ -8,11 +8,13 @@ The client uses JWT tokens for authentication and requires configuration
 parameters such as the Grouper API URL, entity ID, and private key path.
 
 ## Prerequisites
+Python 3.9 or later.
+
 You will need to have the following information to use the GrouperClient:
 - Grouper API URL
 - Entity ID
 - private key for JWT token generation
-- Default stem for group operations
+- Stem (folder) that holds the groups you will manage
 
 Much of this will be provided by your Grouper administrator.
 See https://spaces.at.internet2.edu/spaces/Grouper/pages/207650892/Grouper+web+services+-+authentication+-+self-service+JWT 
@@ -27,11 +29,18 @@ pip install grouper-client@git+https://github.com/Tufts-Technology-Services/hpc-
 
 ## Usage
 To use the GrouperClient, you can set the following environment variables, or provide these values 
-directly when instantiating the client:
+directly when instantiating the client. The variables are read when `grouper_client` is imported,
+so set them before importing it. All four values are required.
 - `GROUPER_API_URL`: The base URL of the Grouper API.
 - `GROUPER_ENTITY_ID`: The entity ID for JWT authentication.
 - `GROUPER_KEY_PATH`: The file path to the private key used for signing JWT tokens.
-- `GROUPER_HPC_STEM`: The default stem for group operations.
+- `GROUPER_HPC_STEM`: The stem for group operations.
+
+These environment variables are optional, and are also read at import:
+- `GROUPER_VERIFY_CERTS`: Whether to verify TLS certificates (default `true`).
+- `GROUPER_CONNECT_TIMEOUT`: Seconds to wait for a connection (default `10`).
+- `GROUPER_READ_TIMEOUT`: Seconds to wait for a response (default `60`).
+- `GROUPER_RETRIES`: How many times to retry after a timeout, or a 401 or 403 response (default `3`).
 
 Example with environment variables set:
 ```python
@@ -43,26 +52,70 @@ Example with parameters provided directly:
 ```python
 from grouper_client.grouper_client import GrouperClient
 client = GrouperClient(
-    api_url='https://grouper.example.com/grouper-ws/servicesRest/json/2.4.000/',
+    base_url='https://grouper.example.com/grouper-ws/servicesRest/json/2.4.000/',
     entity_id='your-entity-id',
     key_path='/path/to/your/private/key.pem',
-    default_stem='YOUR_BASE:app:APPNAME'
+    stem='YOUR_BASE:app:APPNAME'
 )
 ```
 
+Example of managing a group:
+```python
+client.create_group('lab_grp')
+client.add_members_to_group('lab_grp', ['edover02', 'rtest01'])  # {'edover02': True, 'rtest01': True}
+client.is_user_in_group('lab_grp', 'edover02')                   # True
+client.get_group_members('lab_grp')                              # {'<subject id>': 'edover02', ...}
+```
+
+### Things to know
+- Give group names without the stem: `lab_grp`, not `YOUR_BASE:app:APPNAME:lab_grp`. The client puts
+  the stem in front.
+- Usernames are read from the subject attribute `uid`, so your Grouper has to return it. Without it,
+  `get_group_members` and the `get_users_by_...` methods give `None` in place of usernames. To use
+  another attribute, change `USERNAME_ATTRIBUTE` in `grouper_client/grouper_client.py`.
+- Users are looked up by sending the username as Grouper's `subjectIdentifier`.
+- Methods raise `requests.HTTPError` when Grouper answers with an HTTP error. That is how it reports
+  most problems, such as a group that doesn't exist.
+- The tests' canned responses are based on Grouper 6.4. Other versions may answer differently.
+
 ### Methods:
-- get_groups: Retrieves a list of groups under a specific stem.
-- get_group_members: Retrieves the members of a specific group.
-- is_user_in_group: Checks if a specific user is a member of a given group.
-- get_group: Retrieves the group object for a given group name.
-- get_group_id: Retrieves the unique ID of a specific group.
-- group_exists: Checks if a specific group exists.
-- add_members_to_group: Adds members to a specific group.
-- get_groups_for_member: Retrieves the groups a specific member belongs to.
-- remove_members_from_group: Removes members from a specific group.
-- extract_username: Parses subject attributes to extract a username.
-- get_users_by_id: Retrieves detailed information about specific users by ID.
-- get_users_by_username: Retrieves detailed information about specific users by username.
-- user_exists: Checks if a specific user exists in Grouper.
-- create_group: Creates a new group.
-- delete_group: Deletes a specific group.
+Groups
+- `get_groups(page_number=1, page_size=10000, stem=None, details=False)`: Lists the groups at any depth
+  under a stem, one page at a time. Returns each group's extension (the last part of its name), or
+  Grouper's full group dicts with `details=True`.
+- `get_group(group_name)`: Looks up a group. Returns Grouper's `WsFindGroupsResults`; the group is in
+  its `groupResults` list, which is left out if there is no such group.
+- `get_group_id(group_name)`: Returns a group's uuid. Raises `KeyError` if there is no such group.
+- `group_exists(group_name)`: Returns whether a group exists.
+- `create_group(group_name)`: Creates a group. Returns `True` if it was created or already existed.
+- `delete_group(group_name)`: Deletes a group. Returns `True` if it was deleted or didn't exist.
+- `get_qualified_groupname(group_name)`: Returns the group name with the stem in front.
+
+Members
+- `get_group_members(group_name)`: Returns a dict of subject ID to username, including people who are
+  members through another group.
+- `is_user_in_group(group_name, username)`: Returns whether a user is a member, directly or through
+  another group. An unknown user gives `False`; an unknown group raises `HTTPError`.
+- `add_members_to_group(group_name, member_usernames)`: Adds members, keeping the existing ones. Returns
+  a dict of username to `True` or `False`. One unknown username fails the whole request with an
+  `HTTPError`.
+- `remove_members_from_group(group_name, member_usernames)`: Removes direct members. Returns a dict of
+  username to `True` or `False`. It is also `True` for someone who wasn't a member, and for someone who
+  is still a member through another group.
+- `get_groups_for_member(member_username)`: Returns Grouper's `WsGetGroupsResults` for a user. The groups
+  are in `['results'][0]['wsGroups']`, and can be anywhere in Grouper, not only under the stem.
+
+Users
+- `user_exists(username)`: Returns whether a user exists in Grouper. Raises `ValueError` if the username
+  matches more than one.
+- `get_users_by_id(member_ids)`: Returns a list of the usernames for some subject IDs. Raises
+  `ValueError` if any isn't found or is repeated.
+- `get_users_by_username(usernames)`: Returns a list of the usernames, as Grouper has them. Raises
+  `ValueError` if any isn't found or is repeated.
+
+Helpers for reading Grouper's responses (static methods)
+- `read_username(attribute_values, attribute_names)`: Reads a username from a subject's `uid` attribute.
+- `extract_username(subject_attributes, attribute_names=None)`: Parses a username in parentheses from the
+  end of a description, such as `Eileen Dover (edover02)`.
+- `member_outcomes(results)`: Turns the results of adding or removing members into a dict of username to
+  `True` or `False`.

@@ -13,12 +13,20 @@ Environment Variables:
     - GROUPER_API_URL: The base URL for the Grouper API.
     - GROUPER_ENTITY_ID: The entity ID used for authentication.
     - GROUPER_KEY_PATH: The file path to the private key used for generating JWT tokens.
-    - GROUPER_HPC_STEM: The default stem for group operations (default: 'RTGID:app:Deploy').
+    - GROUPER_HPC_STEM: The stem for group operations, e.g. 'RTGID:app:Deploy'.
+    These four are the defaults for GrouperClient's arguments. They have no defaults of their own, and
+    are read when this module is imported, so set them before importing it.
+
+    Optional, also read at import:
+    - GROUPER_VERIFY_CERTS: Whether to verify TLS certificates (default: true).
+    - GROUPER_CONNECT_TIMEOUT: Seconds to wait for a connection (default: 10).
+    - GROUPER_READ_TIMEOUT: Seconds to wait for a response (default: 60).
+    - GROUPER_RETRIES: Retries after a timeout, or a 401 or 403 (default: 3).
 
 Dependencies:
-    - jwt: Used for generating JWT tokens for authentication.
-    - os: Used for accessing environment variables.
-    - datetime: Used for handling timestamps.
+    - requests: Used for sending requests to Grouper.
+    - pyjwt, cryptography: Used for generating JWT tokens for authentication.
+    - pydantic: Used for building request bodies.
 
 Usage:
     Instantiate the `GrouperClient` class and use its methods to interact with the Grouper API.
@@ -80,26 +88,35 @@ class GrouperClient(AbstractClient):
         - url (str): The base URL for the Grouper API.
         - entity_id (str): The entity ID used for authentication.
         - key_path (str): The file path to the private key used for generating JWT tokens.
-        - stem (str): The default stem for group operations.
+        - stem (str): The stem for group operations. It is put in front of every group name.
+        - token (str): The current JWT token, or None before the first request.
         - refresh_token (str): A placeholder for refresh tokens (not used in this implementation).
+
+    Group names are given without the stem: 'lab_grp', not 'RTGID:app:Deploy:lab_grp'.
+
+    Any method that calls Grouper raises requests' HTTPError if Grouper answers with an HTTP error, which
+    is how it reports most problems, such as a missing group.
 
     Methods:
         - renew_token: Renews the JWT token used for authentication.
         - get_groups: Retrieves a list of groups under a specific stem.
         - get_group_members: Retrieves the members of a specific group.
         - is_user_in_group: Checks if a specific user is a member of a given group.
-        - get_group: Retrieves the group object for a given group name.
+        - get_group: Retrieves Grouper's results from looking up a group by name.
         - get_group_id: Retrieves the unique ID of a specific group.
         - group_exists: Checks if a specific group exists.
         - add_members_to_group: Adds members to a specific group.
         - get_groups_for_member: Retrieves the groups a specific member belongs to.
         - remove_members_from_group: Removes members from a specific group.
-        - extract_username: Parses subject attributes to extract a username.
-        - get_users_by_id: Retrieves detailed information about specific users by ID.
-        - get_users_by_username: Retrieves detailed information about specific users by username.
+        - member_outcomes: Reads which members were added or removed from Grouper's results.
+        - read_username: Reads a username from a subject's uid attribute.
+        - extract_username: Parses a username from the end of a subject's description.
+        - get_users_by_id: Retrieves the usernames of users, by subject ID.
+        - get_users_by_username: Looks users up by username, checking that all of them exist.
         - user_exists: Checks if a specific user exists in Grouper.
         - create_group: Creates a new group.
         - delete_group: Deletes a specific group.
+        - get_qualified_groupname: Puts the stem in front of a group name.
 
     Usage:
         Instantiate the `GrouperClient` class with the required parameters and use its 
@@ -112,7 +129,7 @@ class GrouperClient(AbstractClient):
         :param base_url: The base URL for the Grouper API. 
         :param entity_id: The entity ID used for authentication. Get this from Grouper.
         :param key_path: The file path to the private key used for generating JWT tokens. 
-        :param stem: The default stem for group operations. e.g. 'RTGID:app:Deploy'
+        :param stem: The stem for group operations. e.g. 'RTGID:app:Deploy'
         :return: None
         :raises ValueError: If any of the required parameters are missing."""
         if base_url is None or entity_id is None or key_path is None or stem is None:
@@ -128,7 +145,8 @@ class GrouperClient(AbstractClient):
 
     def renew_token(self, refresh_token='NA'):
         """
-        Renews the JWT token used for authentication.
+        Generates a new JWT token, signed with the private key, for authentication. Requests call
+        this themselves when they need to.
 
         :param refresh_token: this service does not use refresh tokens, so this argument is ignored.
         :return: None
@@ -143,13 +161,14 @@ class GrouperClient(AbstractClient):
 
     def get_groups(self, page_number=1, page_size=10000, stem=None, details=False):
         """
-        Returns a list of groups with the given stem.
+        Returns one page of the groups under the given stem, at any depth.
         :param page_number: The page number to return.
         :param page_size: The number of groups to return per page.
         :param stem: The stem to return groups from. If None, the default stem is used.
         :param details: If True, returns the full group details. 
-            If False, returns only the group names.
-        :return: A list of groups with the given stem.
+            If False, returns only each group's extension, the last part of its name. For a group in
+            a folder below the stem, that leaves the folder out.
+        :return: A list of groups under the given stem, empty if there are none.
         """
         if stem is None:
             stem = self.stem
@@ -177,9 +196,11 @@ class GrouperClient(AbstractClient):
 
     def get_group_members(self, group_name) -> dict:
         """
-        Returns a list of members in the given group.
+        Returns the members of the given group, both direct and through other groups.
         :param group_name: The name of the group to return members from.
-        :return: A dict of members in the group. keys are member ids, values are usernames.
+        :return: A dict of members in the group. keys are member ids, values are usernames, or None
+            for a member without a uid attribute. Members Grouper can't resolve are left out.
+        :raises requests.HTTPError: If the group doesn't exist.
         """
         payload = GetGroupMembersRequest(
             WsRestGetMembersRequest=WsRestGetMembersRequest(
@@ -207,11 +228,13 @@ class GrouperClient(AbstractClient):
 
     def is_user_in_group(self, group_name, username):
         """
-        Checks if a specific user is a member of a given group.
+        Checks if a specific user is a member of a given group, directly or through another group.
 
         :param group_name: The name of the group to check.
         :param username: The username of the user.
-        :return: True if the user is in the group, False otherwise.
+        :return: True if the user is in the group, False if not or if there is no such user.
+        :raises requests.HTTPError: If the group doesn't exist.
+        :raises ValueError: If Grouper's response has no result.
         """
         payload = HasMemberRequest(
             WsRestHasMemberRequest=WsRestHasMemberRequest(
@@ -229,9 +252,10 @@ class GrouperClient(AbstractClient):
 
     def get_group(self, group_name):
         """
-        Returns the group object for the given group name.
+        Looks up a group by its exact name.
         :param group_name: The name of the group to return.
-        :return: The group object for the given group name.
+        :return: Grouper's WsFindGroupsResults, a dict. The group itself is the only item in its
+            'groupResults' list, which is left out if there is no such group.
         """
         payload = FindGroupsRequest(WsRestFindGroupsRequest=WsRestFindGroupsRequest(
             wsQueryFilter=WsQueryFilter(
@@ -246,7 +270,8 @@ class GrouperClient(AbstractClient):
         """
         Returns the group id for the given group name.
         :param group_name: The name of the group to return the id for.
-        :return: The group id for the given group name.
+        :return: The group id (Grouper's uuid) for the given group name.
+        :raises KeyError: If the group doesn't exist.
         """
         return self.get_group(group_name)['groupResults'][0]['uuid']
 
@@ -265,11 +290,14 @@ class GrouperClient(AbstractClient):
 
     def add_members_to_group(self, group_name, member_usernames: list):
         """
-        Adds members to a specific group.
+        Adds members to a specific group, keeping its existing members.
 
         :param group_name: The name of the group.
         :param member_usernames: A list of member usernames to add.
-        :return: A list of dictionaries indicating the success status for each member.
+        :return: A dict of username to whether the member was added. Someone who was already a
+            member counts as added.
+        :raises requests.HTTPError: If the group, or any of the users, doesn't exist. One unknown
+            user fails the whole request.
         """
         payload = AddMembersRequest(
             WsRestAddMemberRequest=WsRestAddMemberRequest(
@@ -285,7 +313,7 @@ class GrouperClient(AbstractClient):
         """
         Handles the response from the Grouper API for adding members to a group.
         :param response: The response from the Grouper API.
-        :return: A dictionary of members added to the group. keys are member ids, values are usernames.
+        :return: A dict of username to whether the member was added; see member_outcomes.
         """
         if 'WsAddMemberResults' not in response or 'results' not in response['WsAddMemberResults']:
             raise ValueError(f"Unexpected response from Grouper when adding members to group: {response}")
@@ -295,8 +323,12 @@ class GrouperClient(AbstractClient):
         """
         Retrieves the groups a specific member belongs to.
 
+        The groups can be anywhere in Grouper, not only under the stem, and include those the member
+        is in through another group.
+
         :param member_username: The username of the member.
-        :return: The response from the Grouper API containing group details.
+        :return: Grouper's WsGetGroupsResults, a dict. The groups are in ['results'][0]['wsGroups'].
+        :raises requests.HTTPError: If the user doesn't exist.
         """
         payload = GetGroupsForUserRequest(
             WsRestGetGroupsRequest=WsRestGetGroupsRequest(
@@ -309,11 +341,14 @@ class GrouperClient(AbstractClient):
 
     def remove_members_from_group(self, group_name, member_usernames: list):
         """
-        Removes members from a specific group.
+        Removes members from a specific group. Only direct memberships are removed: someone who is
+        also a member through another group stays one, though Grouper still reports success.
 
         :param group_name: The name of the group.
         :param member_usernames: A list of member usernames to remove.
-        :return: A list of dictionaries indicating the success status for each member.
+        :return: A dict of username to whether the removal succeeded. Someone who wasn't a member,
+            or doesn't exist, counts as removed.
+        :raises requests.HTTPError: If the group doesn't exist.
         """
         payload = RemoveMembersRequest(
             WsRestDeleteMemberRequest=WsRestDeleteMemberRequest(
@@ -328,7 +363,7 @@ class GrouperClient(AbstractClient):
         """
         Handles the response from the Grouper API for removing members from a group.
         :param response: The response from the Grouper API.
-        :return: A dictionary of members removed from the group. keys are member ids, values are usernames.
+        :return: A dict of username to whether the removal succeeded; see member_outcomes.
         """
         return GrouperClient.member_outcomes(response['WsDeleteMemberResults']['results'])
 
@@ -368,7 +403,9 @@ class GrouperClient(AbstractClient):
     @staticmethod
     def extract_username(subject_attributes, attribute_names=None):
         """
-        Parses the subject attributes to extract the username from the description.
+        Parses the subject attributes to extract the username in parentheses at the end of the
+        description, as in "Eileen Dover (edover02)". The client reads usernames with read_username
+        instead; this is for callers that have only a description.
 
         :param subject_attributes: The subject attributes list.
         :param attribute_names: The names of those attributes, in the same order, as the response's
@@ -392,11 +429,12 @@ class GrouperClient(AbstractClient):
 
     def get_users_by_id(self, member_ids):
         """
-        Retrieves detailed information about specific users.
+        Retrieves the usernames of specific users.
 
-        :param member_ids: A list of member unique identifiers.
-        :return: A list of usernames for the provided member IDs.
-        :raises ValueError: If not all members are found in Grouper.
+        :param member_ids: A list of subject IDs, without repeats.
+        :return: A list of usernames for the provided member IDs, with None for a user without a
+            uid attribute.
+        :raises ValueError: If not all members are found in Grouper, or an ID is repeated.
         """
         payload = GetUsersRequest(
             WsRestGetSubjectsRequest=WsRestGetSubjectsRequest(
@@ -427,11 +465,12 @@ class GrouperClient(AbstractClient):
 
     def get_users_by_username(self, usernames):
         """
-        Retrieves detailed information about specific users.
+        Looks up specific users, checking that all of them exist.
 
-        :param usernames: A list of usernames.
-        :return: A list of usernames for the provided usernames.
-        :raises ValueError: If not all members are found in Grouper.
+        :param usernames: A list of usernames, without repeats.
+        :return: A list of the users' usernames as Grouper has them, with None for a user without a
+            uid attribute.
+        :raises ValueError: If not all members are found in Grouper, or a username is repeated.
         """
         subject_list = self.__handle_get_users_response(self.__look_up_usernames(usernames))
         return self.__extract_and_validate_users_found(subject_list, usernames)
@@ -471,7 +510,7 @@ class GrouperClient(AbstractClient):
         Creates a new group.
 
         :param group_name: The name of the group to create.
-        :return: True if the group was successfully created, False otherwise.
+        :return: True if the group was successfully created or already existed, False otherwise.
         """
         payload = SaveGroupRequest(
             WsRestGroupSaveRequest=WsRestGroupSaveRequest(
@@ -496,7 +535,7 @@ class GrouperClient(AbstractClient):
         Deletes a specific group.
 
         :param group_name: The name of the group to delete.
-        :return: True if the group was successfully deleted, False otherwise.
+        :return: True if the group was successfully deleted or didn't exist, False otherwise.
         """
         payload = DeleteGroupRequest(
             WsRestGroupDeleteRequest=WsRestGroupDeleteRequest(
@@ -519,6 +558,6 @@ class GrouperClient(AbstractClient):
         Returns the qualified group name for a given group name.
 
         :param group_name: The name of the group.
-        :return: The qualified group name.
+        :return: The qualified group name: the client's stem, a colon and the group name.
         """
         return f"{self.stem}:{group_name}"
