@@ -105,7 +105,7 @@ Grouper's terms can look like Unix or Active Directory ones but mean something e
 | Term | What it is | Example | Not the same as |
 |---|---|---|---|
 | `username` | A person's login name. At Tufts, their UTLN, as in AD's `sAMAccountName`. Grouper keeps it in an attribute called `uid`. | `edover02` | The numeric Unix UID (`uidNumber`) |
-| `subject_id` | Grouper's fixed identifier for a person. `get_group_members` gives it. | `1B3D5F7A...` | Their username, Unix UID or AD SID, or a Grouper "member ID" |
+| `subject_id` | Grouper's fixed identifier for a person. At Tufts, their trunk ID (`tuftsEduTRUNK`, AD's `employeeNumber`). `get_group_members` gives it. | `1B3D5F7A...` | Their username, Unix UID or AD SID, or a Grouper "member ID" |
 | `group_name` | A group's name without the stem | `lab_grp` | The full name, `YOUR_BASE:app:APPNAME:lab_grp` |
 | group ID | Grouper's uuid for a group. `get_group_id` gives it; no method takes it. | `e0d1c2b3...` | The Unix GID (`gidNumber`) or AD SID |
 | stem | The Grouper folder that holds your groups | `YOUR_BASE:app:APPNAME` | An AD organizational unit |

@@ -91,8 +91,9 @@ class GrouperClient(AbstractClient):
     The same names mean the same things in every method:
         - username: a person's login name, such as 'edover02'. At Tufts, their UTLN. Grouper keeps it in
           an attribute called uid, which is not the numeric Unix UID.
-        - subject ID: Grouper's fixed identifier for a person. Not their username, Unix UID or AD SID,
-          nor what Grouper calls a member ID.
+        - subject ID: Grouper's fixed identifier for a person. At Tufts, their trunk ID (tuftsEduTRUNK,
+          AD's employeeNumber). Not their username, Unix UID or AD SID, nor what Grouper calls a
+          member ID.
         - group_name: a group's name without the stem: 'lab_grp', not 'RTGID:app:Deploy:lab_grp'.
         - group ID: Grouper's uuid for a group. Not its Unix GID or AD SID.
 
