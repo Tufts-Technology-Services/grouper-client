@@ -100,22 +100,27 @@ client.get_group_members('lab_grp')                              # {'<subject id
 ```
 
 ### Names and IDs
-Grouper's terms can look like Unix or Active Directory ones but mean something else. This client uses these:
+Grouper's terms can look like Unix or Active Directory ones but mean something else. This client uses these.
+The last column is where to find the same value in AD at Tufts.
 
-| Term | What it is | Example | Not the same as |
+| Term | What it is | Example | In AD |
 |---|---|---|---|
-| `username` | A person's login name. At Tufts, their UTLN, as in AD's `sAMAccountName`. Grouper keeps it in an attribute called `uid`. | `edover02` | The numeric Unix UID (`uidNumber`) |
-| `subject_id` | Grouper's fixed identifier for a person. At Tufts, their trunk ID (`tuftsEduTRUNK`, AD's `employeeNumber`). `get_group_members` gives it. | `1B3D5F7A...` | Their username, Unix UID, AD SID or AD GUID, or a Grouper "member ID" |
-| `group_name` | A group's name without the stem | `lab_grp` | The full name, `YOUR_BASE:app:APPNAME:lab_grp` |
-| group ID | Grouper's uuid for a group. `get_group_id` gives it; no method takes it. | `e0d1c2b3...` | The Unix GID (`gidNumber`), AD SID or AD GUID |
-| stem | The Grouper folder that holds your groups | `YOUR_BASE:app:APPNAME` | An AD organizational unit |
-| entity ID | What identifies your application when it signs in | | A person's or group's ID |
+| `username` | A person's login name. At Tufts, their UTLN. | `edover02` | `sAMAccountName` |
+| `subject_id` | Grouper's fixed identifier for a person. At Tufts, their trunk ID. | `1B3D5F7A9C2E4A6C8E0B2D4F6A8C0E2D` | `employeeNumber` and `tuftsEduTRUNK` |
+| `group_name` | A group's name without the stem | `lab_grp` | `sAMAccountName`, for groups that Grouper sends to AD. It leaves out any folders below the stem. |
+| group ID | Grouper's uuid for a group. `get_group_id` returns it; no method takes it. | `e0d1c2b3a4958677685940a3b2c1d0e9` | Not in AD, as far as we can tell. Find the group by name. |
+| stem | The Grouper folder that holds your groups | `YOUR_BASE:app:APPNAME` | – |
+| entity ID | What identifies your application when it signs in to Grouper | The part between `jwtUser_` and `_jwt` in [Creating the key](#creating-the-key) | – |
 
 Almost every method takes usernames and group names. Only `get_users_by_id` takes subject IDs.
 
-To match Grouper with AD at Tufts, use the subject ID (AD's `employeeNumber`) or username for people. For
-groups that Grouper sends to AD, use the last part of the group's name, which is AD's `sAMAccountName`. AD
-doesn't appear to hold the group ID at all.
+Some that are easy to mix up:
+- Grouper keeps the username in an attribute called `uid`. That isn't the numeric Unix UID, which is
+  `uidNumber` in AD.
+- Subject IDs and group IDs look like AD's `objectGUID`, but are different values.
+- A group ID isn't the Unix GID, which is `gidNumber` in AD.
+- Grouper also has a "member ID" for each person, which isn't their subject ID. No method takes
+  one.
 
 ### Things to know
 - Give group names without the stem: `lab_grp`, not `YOUR_BASE:app:APPNAME:lab_grp`. The client puts
