@@ -3,6 +3,8 @@ grouper_client.probe, against a small in-memory Grouper: that its checks pass wh
 as documented, and above all that it changes nothing but the throwaway groups it made itself.
 """
 
+import json
+import re
 from urllib.parse import unquote
 
 import pytest
@@ -15,6 +17,7 @@ from conftest import (
     groups_for_user,
     groups_found,
     http_error,
+    http_response,
     member_result,
     members_response,
     nested_groups,
@@ -61,14 +64,13 @@ class InMemoryGrouper(GrouperAPI):
             raise no_such_group(results_key)
         return name
 
-    def _send_delete_request(self, endpoint, body=None, retries=0):
-        return self._send_post_request(endpoint, body)
-
-    def _send_post_request(self, endpoint, payload, headers=None, skip_auth=False):
-        ((kind, request),) = payload.items()
+    def _send(self, http_method, endpoint, json=None, **kwargs):
+        ((kind, request),) = json.items()
         if kind == self.fail_on:
             raise http_error(500)
-        return getattr(self, kind)(endpoint, request)
+        answer = getattr(self, kind)(endpoint, request)
+        next(iter(answer.values()))["responseMetadata"] = {"millis": "3", "serverVersion": "6.6.0"}
+        return http_response(200, answer)
 
     def WsRestFindGroupsRequest(self, endpoint, request):
         query = request["wsQueryFilter"]
@@ -194,3 +196,58 @@ def test_groups_it_cannot_delete_are_named(capsys):
 
     assert probe.run_probe(client_using(grouper), "rtest01", write_group="zz_probe") > 0
     assert f"DELETE BY HAND: {STEM}:zz_probe_nested" in capsys.readouterr().out
+
+
+def test_the_grouper_version_is_reported(capsys):
+    probe.run_probe(client_using(InMemoryGrouper()), "rtest01")
+
+    assert "Grouper 6.6.0" in capsys.readouterr().out
+
+
+class TestRecord:
+    @pytest.fixture
+    def recorded(self, tmp_path):
+        """The page from a probe of everything, with real-looking names in Grouper."""
+        grouper = InMemoryGrouper(chem_grp=["rtest01", "edover02"], secret_grp=["rtest01"])
+        page = tmp_path / "requests.md"
+        client = client_using(grouper)
+        assert probe.run_probe(client, "rtest01", group="chem_grp", write_group="zz_probe", record_to=page) == 0
+        return page.read_text()
+
+    def test_has_the_verbs_addresses_and_version(self, recorded):
+        assert "Grouper 6.6.0" in recorded
+        assert "POST {GROUPER_API_URL}/groups\n" in recorded
+        assert "DELETE {GROUPER_API_URL}/groups\n" in recorded
+        assert "POST {GROUPER_API_URL}/groups/YOUR_BASE%3Aapp%3AAPPNAME%3Alab_grp/members\n" in recorded
+
+    def test_has_every_request_and_the_failures(self, recorded):
+        for request in (
+            "FindGroups GetMembers HasMember GetGroups GetSubjects GroupSave GroupDelete AddMember DeleteMember".split()
+        ):
+            assert f"## WsRest{request}Request" in recorded
+        for text in ("HTTP 404", "HTTP 500", "GROUP_NOT_FOUND", "SUBJECT_NOT_FOUND", "HAS_EFFECTIVE"):
+            assert text in recorded
+
+    def test_the_json_is_valid(self, recorded):
+        blocks = re.findall(r"```json\n(.*?)```", recorded, re.S)
+
+        assert len(blocks) > 20
+        for block in blocks:
+            json.loads(block)
+
+    def test_has_nothing_real_in_it(self, recorded):
+        real_ones = "rtest01 edover02 id-1 id-2 chem_grp secret_grp zz_probe test:stem example.edu"
+        for real in real_ones.split():
+            assert real not in recorded, real
+
+    def test_the_same_kind_of_answer_is_shown_once(self, recorded):
+        # checked for several groups and at several points, but it always looks the same
+        assert recorded.count('"WsRestGroupDeleteRequest": {') == 1
+
+    def test_is_written_even_if_checks_fail(self, tmp_path):
+        grouper = InMemoryGrouper()
+        grouper.fail_on = "WsRestGetGroupsRequest"
+        page = tmp_path / "requests.md"
+
+        assert probe.run_probe(client_using(grouper), "rtest01", record_to=page) > 0
+        assert "HTTP 500" in page.read_text()

@@ -22,14 +22,22 @@ zz_grouper_probe_nested, adds and removes --member, and deletes both groups at t
 fails. It stops before changing anything if either group already exists. If your Grouper provisions
 groups elsewhere, such as to AD, they can appear there briefly.
 
-Prints a line per check, and exits with 1 if any failed. A check that fails prints what Grouper answered,
-which can include people's names and usernames.
+    python -m grouper_client.probe --member jdoe01 --group lab_grp --record requests.md
+
+--record writes a Markdown page of the requests sent and Grouper's answers: verb, URL, JSON and HTTP status. Names
+and IDs in it are replaced by made-up ones. With --write it includes the requests that change groups. Look it over
+before you publish it.
+
+Prints a line per check, then Grouper's version, and exits with 1 if any failed. A check that fails prints what
+Grouper answered, which can include people's names and usernames.
 """
 
 import argparse
 import sys
+from pathlib import Path
 
 from grouper_client import GrouperClient, GroupNotFoundError, OutOfScopeError, UserNotFoundError
+from grouper_client.recording import Recorder
 
 NO_SUCH_GROUP = "zz_grouper_probe_no_such_group"
 NO_SUCH_PERSON = "zzprobe99"
@@ -38,11 +46,13 @@ NO_SUCH_PERSON = "zzprobe99"
 class Checks:
     """Runs checks, printing and counting the results."""
 
-    def __init__(self):
+    def __init__(self, recorder):
+        self.recorder = recorder
         self.failures = 0
 
     def expect(self, label, call, expected):
         """Check what `call` returns: equal to `expected` or, if that is a function, accepted by it."""
+        self.recorder.label = label
         try:
             answer = call()
         except Exception as error:
@@ -54,6 +64,7 @@ class Checks:
 
     def expect_error(self, label, call, error_type):
         """Check that `call` raises `error_type`."""
+        self.recorder.label = label
         try:
             answer = call()
         except Exception as error:
@@ -63,6 +74,7 @@ class Checks:
             self.report(label, False, f"no error; got {answer!r}"[:1000])
 
     def report(self, label, passed, details):
+        self.recorder.label = None
         print(f"{'PASS' if passed else 'FAIL'}  {label}")
         if not passed:
             self.failures += 1
@@ -347,19 +359,34 @@ def delete_throwaway_group(checks, client, name):
         print(f"      DELETE BY HAND: {client.api.get_qualified_groupname(name)}")
 
 
-def run_probe(client, member, group=None, write_group=None):
-    """Run the checks and return the number that failed. Changes Grouper only if given a `write_group`."""
-    checks = Checks()
-    check_users(checks, client, member)
-    check_missing_group(checks, client, member)
-    check_group_list(checks, client)
+def run_probe(client, member, group=None, write_group=None, record_to=None):
+    """
+    Run the checks and return the number that failed. Changes Grouper only if given a `write_group`.
+
+    :param record_to: The Path of a file to write the requests and answers to.
+    """
+    made_up_names = {member: "jdoe01", NO_SUCH_PERSON: "nosuch01", NO_SUCH_GROUP: "no_such_group"}
     if group:
-        check_group(checks, client, group)
-    check_token_renewal(checks, client)
+        made_up_names[group] = "lab_grp"
     if write_group:
-        check_writes(checks, client, member, write_group)
-        checks.expect("delete_group: a missing group is True", lambda: client.delete_group(write_group), True)
-    print(f"\n{checks.failures} failed" if checks.failures else "\nAll passed")
+        made_up_names.update({write_group: "new_grp", f"{write_group}_nested": "new_grp_nested"})
+    recorder = Recorder(client.api, made_up_names)
+    checks = Checks(recorder)
+    try:
+        check_users(checks, client, member)
+        check_missing_group(checks, client, member)
+        check_group_list(checks, client)
+        if group:
+            check_group(checks, client, group)
+        check_token_renewal(checks, client)
+        if write_group:
+            check_writes(checks, client, member, write_group)
+            checks.expect("delete_group: a missing group is True", lambda: client.delete_group(write_group), True)
+    finally:
+        if record_to:
+            record_to.write_text(recorder.as_markdown(), encoding="utf-8")
+    print(f"\nGrouper {recorder.version or 'did not give its version'}")
+    print(f"{checks.failures} failed" if checks.failures else "All passed")
     return checks.failures
 
 
@@ -368,13 +395,26 @@ def main():
         prog="python -m grouper_client.probe",
         description="Check the client against a real Grouper. Read-only without --write.",
     )
-    parser.add_argument("--member", required=True, help="a real username to look up; --write also adds them to its own new groups and removes them")
-    parser.add_argument("--group", help="an existing group with people in it, without the stem, to look up; never changed")
-    parser.add_argument("--write", metavar="NEW_GROUP", help="CHANGES GROUPER: create, use and delete NEW_GROUP and NEW_GROUP_nested; neither may exist yet")
+    parser.add_argument(
+        "--member",
+        required=True,
+        help="a real username to look up; --write also adds them to its own new groups and removes them",
+    )
+    parser.add_argument(
+        "--group", help="an existing group with people in it, without the stem, to look up; never changed"
+    )
+    parser.add_argument(
+        "--write",
+        metavar="NEW_GROUP",
+        help="CHANGES GROUPER: create, use and delete NEW_GROUP and NEW_GROUP_nested; neither may exist yet",
+    )
+    parser.add_argument(
+        "--record", metavar="FILE", type=Path, help="write the requests and Grouper's answers to a Markdown file"
+    )
     args = parser.parse_args()
     client = GrouperClient()
     print(f"{client.api.url}, stem {client.api.stem}\n")
-    sys.exit(1 if run_probe(client, args.member, args.group, args.write) else 0)
+    sys.exit(1 if run_probe(client, args.member, args.group, args.write, args.record) else 0)
 
 
 if __name__ == "__main__":

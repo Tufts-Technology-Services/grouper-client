@@ -233,7 +233,7 @@ It also has the requests that the methods above are built on; see `grouper_clien
 - Grouper calls anything that can be in a group, person or not, a *subject*. The subject ID of a nested group
   is its group ID.
 - To nest a group in another, give `add_members_to_group` its full name, stem included, as if it were a username.
-- The client was written for Grouper 6.4. Other versions may answer differently.
+- The client was last checked against Grouper 6.6.0. Other versions may answer differently.
 
 ### Upgrading from 0.2 or earlier
 Version 0.3 changes what most methods return:
@@ -267,6 +267,10 @@ python -m grouper_client.probe --member jdoe01 --group lab_grp
 With `--write NEW_GROUP` it also creates two throwaway groups, `NEW_GROUP` and `NEW_GROUP_nested`, adds and
 removes the `--member` person, and deletes both groups. It stops if either already exists. See the top of
 `grouper_client/probe.py` for details.
+
+It also prints your Grouper's version. With `--record FILE` it writes a Markdown page of the requests it sent and
+the answers it got: HTTP verb, URL, JSON and status. Names and IDs in it are replaced by made-up ones, but look it
+over before you publish it.
 
 ## License
 MIT. See [LICENSE](LICENSE).
