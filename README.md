@@ -119,8 +119,8 @@ Some that are easy to mix up:
   `uidNumber` in AD.
 - Subject IDs and group IDs look like AD's `objectGUID`, but are different values.
 - A group ID isn't the Unix GID, which is `gidNumber` in AD.
-- Grouper also has a "member ID" for each person, which isn't their subject ID. No method takes
-  one.
+- Grouper also has a "member ID" for each person, which isn't their subject ID. No method takes one, and as
+  far as we can tell it isn't in AD.
 
 ### Things to know
 - Give group names without the stem: `lab_grp`, not `YOUR_BASE:app:APPNAME:lab_grp`. The client puts
