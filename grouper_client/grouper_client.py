@@ -94,8 +94,9 @@ class GrouperClient(AbstractClient):
 
     Group names are given without the stem: 'lab_grp', not 'RTGID:app:Deploy:lab_grp'.
 
-    Any method that calls Grouper raises requests' HTTPError if Grouper answers with an HTTP error, which
-    is how it reports most problems, such as a missing group.
+    Any method that calls Grouper raises requests' HTTPError if Grouper answers with an HTTP error, and
+    requests' other exceptions, such as Timeout, if it can't get an answer. A group or user that doesn't
+    exist isn't always an error; each method says what it does then.
 
     Methods:
         - renew_token: Renews the JWT token used for authentication.

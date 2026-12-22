@@ -106,8 +106,11 @@ client.get_group_members('lab_grp')                              # {'<subject id
   `get_group_members` and the `get_users_by_...` methods give `None` in place of usernames. To use
   another attribute, change `USERNAME_ATTRIBUTE` in `grouper_client/grouper_client.py`.
 - Users are looked up by sending the username as Grouper's `subjectIdentifier`.
-- Methods raise `requests.HTTPError` when Grouper answers with an HTTP error. That is how it reports
-  most problems, such as a group that doesn't exist.
+- Methods raise `requests.HTTPError` when Grouper answers with an HTTP error, and other `requests`
+  exceptions, such as `Timeout` and `ConnectionError`, when they can't get an answer. All of them are
+  kinds of `requests.RequestException`.
+- A group or user that doesn't exist isn't always an error. Depending on the method, you get an
+  `HTTPError`, another exception, or an ordinary result such as `False`. The list below says which.
 - The tests' canned responses are based on Grouper 6.4. Other versions may answer differently.
 
 ### Methods:
@@ -125,18 +128,19 @@ Groups
 
 Members
 - `get_group_members(group_name)`: Returns a dict of subject ID to username, including people who are
-  members through another group.
+  members through another group. An unknown group raises `HTTPError`.
 - `is_user_in_group(group_name, username)`: Returns whether a user is a member, directly or through
   another group. An unknown user gives `False`; an unknown group raises `HTTPError`.
 - `add_members_to_group(group_name, member_usernames)`: Adds members, keeping the existing ones. Returns
-  a dict of username to `True` or `False`. If any username is unknown it raises `HTTPError`,
+  a dict of username to `True` or `False`. An unknown group raises `HTTPError`. So does any unknown username,
   but **the others are still added**. To know who was added, add people one at a time or check
   `get_group_members` afterwards.
 - `remove_members_from_group(group_name, member_usernames)`: Removes direct members. Returns a dict of
-  username to `True` or `False`. It is also `True` for someone who wasn't a member, and for someone who
-  is still a member through another group.
+  username to `True` or `False`. It is also `True` for someone who wasn't a member or doesn't exist, and for
+  someone who is still a member through another group. An unknown group raises `HTTPError`.
 - `get_groups_for_member(member_username)`: Returns Grouper's `WsGetGroupsResults` for a user. The groups
-  are in `['results'][0]['wsGroups']`, and can be anywhere in Grouper, not only under the stem.
+  are in `['results'][0]['wsGroups']`, and can be anywhere in Grouper, not only under the stem. An unknown
+  user raises `HTTPError`.
 
 Users
 - `user_exists(username)`: Returns whether a user exists in Grouper. Raises `ValueError` if the username
