@@ -1,5 +1,6 @@
 """The methods of GrouperClient."""
 
+import json
 import pickle
 
 import pytest
@@ -406,3 +407,37 @@ def test_the_user_error_survives_pickling(grouper_answering):
 
     assert error.users == ["zzprobe99", "zzprobe98"]
     assert str(error) == "Not found in Grouper: zzprobe99, zzprobe98"
+
+
+HAS_MEMBER = {"WsHasMemberResults": {"results": [{"resultMetadata": {"resultCode": "IS_MEMBER", "success": "T"}}]}}
+
+
+@pytest.mark.parametrize(
+    "look_up_or_change, answers",
+    [
+        (lambda client, who: client.is_user_in_group("lab_grp", who), [HAS_MEMBER]),
+        (lambda client, who: client.add_members_to_group("lab_grp", [who]), [added(member_result("rtest01"))]),
+        (lambda client, who: client.remove_members_from_group("lab_grp", [who]), [removed(member_result("rtest01"))]),
+        (lambda client, who: client.get_nested_groups("lab_grp", who), [nested_groups("x:y"), groups_for_user()]),
+        (lambda client, who: client.user_exists(who), [subjects_response(person("rtest01", "id-1"))]),
+        (lambda client, who: client.get_groups_for_member(who), [groups_for_user()]),
+        (lambda client, who: client.api.get_users_by_id([who]), [subjects_response(person("kpark12", "rtest01"))]),
+    ],
+    ids=[
+        "is_user_in_group",
+        "add_members_to_group",
+        "remove_members_from_group",
+        "get_nested_groups",
+        "user_exists",
+        "get_groups_for_member",
+        "get_users_by_id",
+    ],
+)
+def test_who_is_asked_about_is_in_the_body_and_never_in_the_url(grouper_answering, look_up_or_change, answers):
+    """URLs are kept in access logs, and Grouper's "lite" requests would put the person in them."""
+    client = grouper_answering(*answers)
+
+    look_up_or_change(client, "rtest01")
+
+    assert not any("rtest01" in endpoint for _, endpoint, _ in client.api.sent)
+    assert any("rtest01" in json.dumps(payload) for _, _, payload in client.api.sent)

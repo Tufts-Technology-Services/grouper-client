@@ -229,6 +229,9 @@ It also has the requests that the methods above are built on; see `grouper_clien
 JSON, and what Grouper answers.
 
 ### Things to know
+- Usernames and subject IDs are sent in the request body, never in the URL, so they don't end up in access logs.
+  Keep it this way if you add requests: some of Grouper's "lite" ones have the person in the URL. Group names can
+  be in the URL, as in `is_user_in_group`.
 - Usernames are read from the subject attribute `uid`, so your Grouper has to return it. Without it,
   `get_group_members` leaves people out, or gives `None` for their username with `details=True`. To use
   another attribute, change `USERNAME_ATTRIBUTE` in `grouper_client/api.py`.
