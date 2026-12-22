@@ -16,20 +16,41 @@ You will need to have the following information to use the GrouperClient:
 - private key for JWT token generation
 - Stem (folder) that holds the groups you will manage
 
-Much of this will be provided by your Grouper administrator.
-See https://spaces.at.internet2.edu/spaces/Grouper/pages/207650892/Grouper+web+services+-+authentication+-+self-service+JWT 
-for more details on setting up JWT authentication to Grouper. Note that this client will handle the JWT token generation for you.
+The API URL comes from your Grouper administrator. You can create the entity ID and key yourself, as below,
+if your Grouper allows it.
+
+### Creating the key
+The client signs in as a Grouper *local entity*, with a key that Grouper generates. Grouper's documentation
+has the full steps:
+[Grouper web services - authentication - self-service JWT](https://spaces.at.internet2.edu/spaces/Grouper/pages/207650892/Grouper+web+services+-+authentication+-+self-service+JWT).
+In short:
+
+1. In the Grouper UI, create a local entity for your application, or open one you have ADMIN on. Your
+   Grouper may limit who can manage keys.
+2. Open its **WS JWT key** page and choose **Create and download key**. You can limit the networks the key
+   works from and set an expiration date.
+3. Copy the **Private key** into a file, here `grouper-key.txt`. Grouper shows it only once.
+4. Convert the file. Grouper shows the key as bare text, which the client can't read as it is:
+   ```bash
+   umask 077
+   tr -d '[:space:]' < grouper-key.txt | openssl base64 -d -A | openssl pkey -inform DER -out grouper.key
+   ```
+   Set `GROUPER_KEY_PATH` to the path of `grouper.key`, and delete `grouper-key.txt`.
+5. Find the **Sample authorization header** on the same page. Set `GROUPER_ENTITY_ID` to the part between
+   `jwtUser_` and `_jwt`.
+6. Give the local entity the privileges it needs on your stem. A new one has none of its own.
+
+Keep the key out of version control. You don't need to create any tokens: the client signs them itself.
 
 ### If your key can't be parsed
-The private key must be an unencrypted RSA key in PEM format. If the client raises
-`InvalidKeyError: Could not parse the provided public key` (it says "public", but means your private key),
-the key's label may not match its format. Some keys are in PKCS#8 format but labelled as PKCS#1, which
-`cryptography` 45 and later reject.
+`InvalidKeyError: Could not parse the provided public key` (it says "public", but means your private key)
+usually means that the key file has no label lines, or the wrong ones.
 
-Look at the first and last lines of the key file. If their labels include the word `RSA`, make a copy of
-the file, remove `RSA` and the space after it from both lines, and point `GROUPER_KEY_PATH` at the copy.
-Leave the dashes and everything else as they are. If that doesn't help, the label wasn't the problem: go
-back to the original file.
+- If the file is the bare text from Grouper, convert it as in step 4.
+- If its first and last lines include the word `RSA`, someone may have added the wrong label. Keys from
+  Grouper are in PKCS#8 format, and that label is for PKCS#1, which `cryptography` 45 and later don't accept
+  for them. Make a copy of the file, remove `RSA` and the space after it from both lines, and point
+  `GROUPER_KEY_PATH` at the copy. Leave the dashes and everything else as they are.
 
 ## Installation
 
