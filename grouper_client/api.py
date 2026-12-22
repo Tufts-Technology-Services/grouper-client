@@ -319,7 +319,7 @@ class GrouperAPI(AbstractClient):
             with self._raising_if_missing(group_name):
                 answer = self._post("groups", request)
         except requests.HTTPError as error:
-            # Grouper answers with a 500 if anyone is unknown, having added the others
+            # Grouper answers with a 500 if anyone is unknown, but still adds the others, even those listed after them
             results = results_in(error.response)
             if any(is_unknown_user(result) for result in results) and not other_failures(results):
                 return results
