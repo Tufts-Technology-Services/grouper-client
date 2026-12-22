@@ -18,8 +18,8 @@ class UserNotFoundError(GrouperError):
     """
 
     def __init__(self, users):
-        super().__init__(users)
         self.users = list(users)
+        super().__init__(self.users)
 
     def __str__(self):
         return f"Not found in Grouper: {', '.join(self.users)}"

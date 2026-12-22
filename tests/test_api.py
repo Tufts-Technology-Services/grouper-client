@@ -13,6 +13,13 @@ def test_the_client_passes_its_settings_on():
     assert (client.api.key_path, client.api.stem) == ("/path/to/key", "a:stem")
 
 
+def test_a_colon_at_the_end_of_a_stem_is_dropped():
+    client = GrouperClient("https://grouper.example.edu/ws", "entity", "/path/to/key", "a:stem:", scope="a:")
+
+    assert client.api.get_qualified_groupname("lab_grp") == "a:stem:lab_grp"
+    assert client.api.scope == "a"
+
+
 def test_a_missing_setting_raises():
     with pytest.raises(ValueError, match="GROUPER_HPC_STEM"):
         GrouperClient("https://grouper.example.edu/ws", "entity", "/path/to/key", None)
@@ -61,6 +68,14 @@ class TestGetUsersById:
         assert client.api.get_users_by_id(["id-2", "id-1"]) == {"id-1": "edover02", "id-2": "kpark12"}
         request = client.api.sent[0][2]["WsRestGetSubjectsRequest"]
         assert request["wsSubjectLookups"] == [{"subjectId": "id-2"}, {"subjectId": "id-1"}]
+
+    @pytest.mark.parametrize("nobody", [[], iter([])])
+    def test_no_ids_need_no_request(self, grouper_answering, nobody):
+        assert grouper_answering().api.get_users_by_id(nobody) == {}
+
+    def test_one_id_instead_of_a_list_is_refused(self, grouper_answering):
+        with pytest.raises(TypeError, match="'id-1'"):
+            grouper_answering().api.get_users_by_id("id-1")
 
     def test_unknown_ids_are_named(self, grouper_answering):
         unknown = {"id": "no-such-id", "resultCode": "SUBJECT_NOT_FOUND", "success": "F"}

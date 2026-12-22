@@ -114,6 +114,12 @@ class TestIsUserInGroup:
         payload = {"WsRestHasMemberRequest": {"subjectLookups": [{"subjectIdentifier": "kpark12"}]}}
         assert client.api.sent == [("POST", "groups/test%3Astem%3Alab_grp/members", payload)]
 
+    def test_a_slash_in_the_name_does_not_change_the_address(self, grouper_answering):
+        client = grouper_answering({"WsHasMemberResults": {"results": [{"resultMetadata": {"resultCode": "IS_MEMBER"}}]}})
+
+        client.is_user_in_group("lab/grp", "kpark12")
+        assert client.api.sent[0][1] == "groups/test%3Astem%3Alab%2Fgrp/members"
+
     def test_a_missing_group_raises(self, grouper_answering):
         with pytest.raises(GroupNotFoundError):
             grouper_answering(no_such_group("WsHasMemberResults")).is_user_in_group("no_such_group", "kpark12")
@@ -183,6 +189,14 @@ class TestRemoveMembersFromGroup:
         }
         assert client.api.sent[0][:2] == ("DELETE", "groups")
 
+    def test_an_unknown_user_reported_as_a_failure_is_not_found_too(self, grouper_answering):
+        """Grouper 6.4 reports them as a success, but doesn't for other requests."""
+        client = grouper_answering(removed(member_result("zzprobe99", "SUBJECT_NOT_FOUND")))
+
+        outcome = client.remove_members_from_group("lab_grp", ["zzprobe99"])
+
+        assert outcome == {"not_in_group": [], "in_nested_group": [], "not_found": ["zzprobe99"]}
+
     def test_a_failure_is_raised(self, grouper_answering):
         client = grouper_answering(removed(member_result("edover02", "INSUFFICIENT_PRIVILEGES")))
 
@@ -197,11 +211,20 @@ class TestRemoveMembersFromGroup:
 
 
 @pytest.mark.parametrize("method", ["add_members_to_group", "remove_members_from_group"])
-class TestNobodyToChange:
-    def test_changes_nothing(self, grouper_answering, method):
+class TestWhoToChange:
+    def test_one_username_instead_of_a_list_is_refused(self, grouper_answering, method):
+        """Python would take it for a list of one-letter usernames."""
+        client = grouper_answering()
+
+        with pytest.raises(TypeError, match="'edover02'"):
+            getattr(client, method)("lab_grp", "edover02")
+        assert client.api.sent == []
+
+    @pytest.mark.parametrize("nobody", [[], iter([])])
+    def test_nobody_changes_nothing(self, grouper_answering, method, nobody):
         client = grouper_answering(groups_found(group()))
 
-        assert not any(getattr(client, method)("lab_grp", []).values())
+        assert not any(getattr(client, method)("lab_grp", nobody).values())
         assert "WsRestFindGroupsRequest" in client.api.sent[0][2]
 
     def test_a_missing_group_still_raises(self, grouper_answering, method):
@@ -373,9 +396,13 @@ def test_one_except_catches_them_all():
     assert issubclass(UserNotFoundError, GrouperError)
 
 
-def test_the_user_error_survives_pickling():
+def test_the_user_error_survives_pickling(grouper_answering):
     """Task queues pickle the exceptions their tasks raise."""
-    error = pickle.loads(pickle.dumps(UserNotFoundError(["zzprobe99", "zzprobe98"])))
+    client = grouper_answering(subjects_response(subject_failure("zzprobe99"), subject_failure("zzprobe98")))
+    with pytest.raises(UserNotFoundError) as raised:
+        client.api.get_users_by_id(["zzprobe99", "zzprobe98"])
+
+    error = pickle.loads(pickle.dumps(raised.value))
 
     assert error.users == ["zzprobe99", "zzprobe98"]
     assert str(error) == "Not found in Grouper: zzprobe99, zzprobe98"

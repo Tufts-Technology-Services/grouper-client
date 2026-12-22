@@ -16,6 +16,7 @@ from grouper_client.api import (
     GROUPER_KEY_PATH,
     GrouperAPI,
     all_succeeded,
+    as_list,
     is_unknown_user,
     looked_up,
     result_code,
@@ -124,6 +125,7 @@ class GrouperClient:
         :raises GrouperError, HTTPError: If someone couldn't be added for another reason. Others may have been.
         """
         outcome = {"in_group": [], "not_found": []}
+        usernames = as_list(usernames)
         if not self._anyone_to_change(group_name, usernames):
             return outcome
         results = self.api.add_members(group_name, usernames)
@@ -146,6 +148,7 @@ class GrouperClient:
         :raises GrouperError, HTTPError: If someone couldn't be removed. Others may have been.
         """
         outcome = {"not_in_group": [], "in_nested_group": [], "not_found": []}
+        usernames = as_list(usernames)
         if not self._anyone_to_change(group_name, usernames):
             return outcome
         results = self.api.delete_members(group_name, usernames)
@@ -229,11 +232,11 @@ class GrouperClient:
 
 def how_removal_ended(result):
     """
-    :param result: Grouper's result for removing one person, which was a success.
+    :param result: Grouper's result for removing one person, once raise_other_failures has passed it.
     :return: The key in remove_members_from_group's answer that they belong under.
     """
     # Grouper counts an unknown user as removed. Only the lack of an identifierLookup tells.
-    if not result["wsSubject"].get("identifierLookup"):
+    if is_unknown_user(result) or not result["wsSubject"].get("identifierLookup"):
         return "not_found"
     # Grouper calls membership through another group "effective"
     return "in_nested_group" if result_code(result).endswith("HAS_EFFECTIVE") else "not_in_group"

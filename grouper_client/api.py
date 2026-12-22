@@ -93,8 +93,8 @@ class GrouperAPI(AbstractClient):
         self.url = base_url if base_url.endswith("/") else base_url + "/"
         self.entity_id = entity_id
         self.key_path = key_path
-        self.stem = stem
-        self.scope = stem if scope is None else scope
+        self.stem = stem.rstrip(":")
+        self.scope = self.stem if scope is None else scope.rstrip(":")
         self.refresh_token = "NA"
 
     def renew_token(self, refresh_token="NA"):
@@ -188,7 +188,8 @@ class GrouperAPI(AbstractClient):
         :raises UserNotFoundError: If any of the IDs aren't found. The error's `users` lists them.
         :raises GrouperError: If Grouper can't look one up for another reason.
         """
-        users = self.find_users([{"subjectId": subject_id} for subject_id in subject_ids])
+        lookups = [{"subjectId": subject_id} for subject_id in as_list(subject_ids)]
+        users = self.find_users(lookups) if lookups else []
         return {user["subject_id"]: user["username"] for user in users}
 
     def find_users(self, lookups):
@@ -277,7 +278,7 @@ class GrouperAPI(AbstractClient):
         :raises GroupNotFoundError: If the group doesn't exist.
         """
         request = WsRestHasMemberRequest(subjectLookups=[{"subjectIdentifier": username}])
-        endpoint = f"groups/{quote(self.get_qualified_groupname(group_name))}/members"
+        endpoint = f"groups/{quote(self.get_qualified_groupname(group_name), safe='')}/members"
         with self._raising_if_missing(group_name):
             answer = self._post(endpoint, HasMemberRequest(WsRestHasMemberRequest=request))
         results = answer["WsHasMemberResults"]["results"]
@@ -324,7 +325,7 @@ class GrouperAPI(AbstractClient):
         self.check_scope(group_name)
         request = WsRestAddMemberRequest(
             wsGroupLookup=self._group_lookup(group_name),
-            subjectLookups=[{"subjectIdentifier": username} for username in usernames],
+            subjectLookups=[{"subjectIdentifier": username} for username in as_list(usernames)],
             replaceAllExisting=False,
         )
         try:
@@ -350,7 +351,7 @@ class GrouperAPI(AbstractClient):
         self.check_scope(group_name)
         request = WsRestDeleteMemberRequest(
             wsGroupLookup=self._group_lookup(group_name),
-            subjectLookups=[{"subjectIdentifier": username} for username in usernames],
+            subjectLookups=[{"subjectIdentifier": username} for username in as_list(usernames)],
         )
         with self._raising_if_missing(group_name):
             body = RemoveMembersRequest(WsRestDeleteMemberRequest=request).model_dump(exclude_unset=True)
@@ -388,6 +389,16 @@ class GrouperAPI(AbstractClient):
             if "GROUP_NOT_FOUND" in [result_code(answer) for answer in answers]:
                 raise self._group_not_found(group_name) from error
             raise
+
+
+def as_list(names):
+    """
+    :param names: Usernames or subject IDs, in any iterable.
+    :raises TypeError: If it is a string, which would be taken for a list of one-letter names.
+    """
+    if isinstance(names, str):
+        raise TypeError(f"Expected a list, not a string: {names!r}")
+    return list(names)
 
 
 # Reading Grouper's answers
