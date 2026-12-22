@@ -107,7 +107,7 @@ The last column is where to find the same value in AD at Tufts.
 |---|---|---|---|
 | `username` | A person's login name. At Tufts, their UTLN. | `edover02` | `sAMAccountName` |
 | `subject_id` | Grouper's fixed identifier for a person. At Tufts, their trunk ID. | `1B3D5F7A9C2E4A6C8E0B2D4F6A8C0E2D` | `employeeNumber` and `tuftsEduTRUNK` |
-| `group_name` | A group's name without the stem | `lab_grp` | `sAMAccountName`, for groups that Grouper sends to AD. It leaves out any folders below the stem. |
+| `group_name` | A group's name without the stem | `lab_grp` | `sAMAccountName`, for groups that Grouper sends to AD |
 | group ID | Grouper's uuid for a group. `get_group_id` returns it; no method takes it. | `e0d1c2b3a4958677685940a3b2c1d0e9` | Not in AD, as far as we can tell. Find the group by name. |
 | stem | The Grouper folder that holds your groups | `YOUR_BASE:app:APPNAME` | – |
 | entity ID | What identifies your application when it signs in to Grouper | The part between `jwtUser_` and `_jwt` in [Creating the key](#creating-the-key) | – |
