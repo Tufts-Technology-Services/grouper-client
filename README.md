@@ -176,6 +176,8 @@ Members
     for nested in client.get_nested_groups('lab_grp', 'edover02'):
         client.remove_members_from_group(nested, ['edover02'])
     ```
+    Your entity needs READ on the group as well as UPDATE. Without it, Grouper doesn't say that they are still
+    in the group, and they are listed in `not_in_group`.
   - `not_found`: there is no such user.
 
 Users

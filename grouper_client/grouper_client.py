@@ -142,7 +142,8 @@ class GrouperClient:
         :return: A dict of three lists of usernames:
             - not_in_group: not in the group now, whether or not they were before;
             - in_nested_group: still in the group, through another group that is a member of it. To remove
-              them, remove them from the groups that get_nested_groups gives for them;
+              them, remove them from the groups that get_nested_groups gives for them. Grouper
+              only says so if the entity has READ on the group; otherwise they are in not_in_group;
             - not_found: no such user.
         :raises GroupNotFoundError: If the group doesn't exist.
         :raises GrouperError, HTTPError: If someone couldn't be removed. Others may have been.
