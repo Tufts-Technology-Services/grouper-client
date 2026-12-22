@@ -296,8 +296,9 @@ class GrouperClient(AbstractClient):
         :param member_usernames: A list of member usernames to add.
         :return: A dict of username to whether the member was added. Someone who was already a
             member counts as added.
-        :raises requests.HTTPError: If the group, or any of the users, doesn't exist. One unknown
-            user fails the whole request.
+        :raises requests.HTTPError: If the group, or any of the users, doesn't exist. With an
+            unknown user, the others in the list are still added, so check the group's members or
+            add people one at a time to find out who was.
         """
         payload = AddMembersRequest(
             WsRestAddMemberRequest=WsRestAddMemberRequest(

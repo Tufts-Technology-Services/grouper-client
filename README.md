@@ -97,8 +97,9 @@ Members
 - `is_user_in_group(group_name, username)`: Returns whether a user is a member, directly or through
   another group. An unknown user gives `False`; an unknown group raises `HTTPError`.
 - `add_members_to_group(group_name, member_usernames)`: Adds members, keeping the existing ones. Returns
-  a dict of username to `True` or `False`. One unknown username fails the whole request with an
-  `HTTPError`.
+  a dict of username to `True` or `False`. If any username is unknown it raises `HTTPError`,
+  but **the others are still added**. To know who was added, add people one at a time or check
+  `get_group_members` afterwards.
 - `remove_members_from_group(group_name, member_usernames)`: Removes direct members. Returns a dict of
   username to `True` or `False`. It is also `True` for someone who wasn't a member, and for someone who
   is still a member through another group.

@@ -6,8 +6,8 @@ The people, ids and group names are made up; the shapes, result codes and HTTP s
 Grouper answers a repeated write with success: adding an existing member gives
 SUCCESS_ALREADY_EXISTED, removing a non-member SUCCESS_WASNT_IMMEDIATE, creating an existing group
 SUCCESS_NO_CHANGES_NEEDED, deleting a missing one SUCCESS_GROUP_NOT_FOUND. A request naming a group
-that doesn't exist is an HTTP 404; adding someone who doesn't exist fails the whole request with a
-500, even alongside people who do.
+that doesn't exist is an HTTP 404; adding someone who doesn't exist answers with a
+500, though anyone else in the same request is still added (probed 2026-12-22).
 """
 
 import pytest
