@@ -1,7 +1,13 @@
-from typing import Optional, Literal
+"""
+The requests this client sends, as Grouper names their parts. Each goes in its body under its own name.
+"""
+
+from typing import Annotated, Literal, Optional
 from typing_extensions import TypedDict, Self
-from pydantic import (BaseModel, ConfigDict, PositiveInt,
-                      field_serializer, model_validator)
+from pydantic import BaseModel, ConfigDict, PlainSerializer, PositiveInt, model_validator
+
+# Grouper's booleans are the strings T and F
+GrouperBool = Annotated[bool, PlainSerializer(lambda value: 'T' if value else 'F', return_type=str)]
 
 
 class WsQueryFilter(BaseModel):
@@ -10,35 +16,19 @@ class WsQueryFilter(BaseModel):
     pageSize: Optional[PositiveInt] = None
     pageNumber: Optional[PositiveInt] = None
     sortString: Optional[str] = None
-    ascending: Optional[bool] = None
+    ascending: Optional[GrouperBool] = None
     queryFilterType: Literal['FIND_BY_STEM_NAME', 'FIND_BY_GROUP_NAME_EXACT']
     stemName: Optional[str] = None
     stemNameScope: Optional[Literal['ALL_IN_SUBTREE']] = None
-    enabled: Optional[bool] = None
+    enabled: Optional[GrouperBool] = None
     groupName: Optional[str] = None
-
-    @field_serializer('enabled')
-    def serialize_enabled(self, value: bool) -> str:
-        return 'T' if value else 'F'
-    
-    @field_serializer('ascending')
-    def serialize_ascending(self, value: bool) -> str:
-        return 'T' if value else 'F'
 
 
 class WsRestFindGroupsRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
     wsQueryFilter: WsQueryFilter
-    includeGroupDetail: Optional[bool] = None
+    includeGroupDetail: Optional[GrouperBool] = None
 
-    @field_serializer('includeGroupDetail')
-    def serialize_include_group_detail(self, value: bool) -> str:
-        return 'T' if value else 'F'
-
-class FindGroupsRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
-    WsRestFindGroupsRequest: WsRestFindGroupsRequest
-    
 
 class SubjectLookup(BaseModel):
     subjectIdentifier: Optional[str] = None
@@ -55,11 +45,8 @@ class WsRestGetGroupsRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
     subjectLookups: list[SubjectLookup]
     subjectAttributeNames: list[str]
-
-
-class GetGroupsForUserRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
-    WsRestGetGroupsRequest: WsRestGetGroupsRequest
+    # Immediate is only the groups they are directly in; Grouper's default is all of them
+    memberFilter: Optional[Literal['Immediate']] = None
 
 
 class WsGroupLookup(TypedDict):
@@ -68,35 +55,19 @@ class WsGroupLookup(TypedDict):
 
 class WsRestGetMembersRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
-    includeSubjectDetail: bool
+    includeSubjectDetail: GrouperBool
     wsGroupLookups: list[WsGroupLookup]
+    # only members from these sources, such as g:gsa for groups; Grouper's default is all of them
+    sourceIds: Optional[list[str]] = None
     # attributes to return besides Grouper's defaults; the response lists them all in subjectAttributeNames
     subjectAttributeNames: Optional[list[str]] = None
-
-    @field_serializer('includeSubjectDetail')
-    def serialize_include_subject_detail(self, value) -> str:
-        return 'T' if value else 'F'
-
-
-class GetGroupMembersRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
-    WsRestGetMembersRequest: WsRestGetMembersRequest
 
 
 class WsRestAddMemberRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
     wsGroupLookup: WsGroupLookup
     subjectLookups: list[SubjectLookup]
-    replaceAllExisting: bool
-
-    @field_serializer('replaceAllExisting')
-    def serialize_replace_all_existing(self, value) -> str:
-        return 'T' if value else 'F'
-
-
-class AddMembersRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
-    WsRestAddMemberRequest: WsRestAddMemberRequest
+    replaceAllExisting: GrouperBool
 
 
 class WsRestDeleteMemberRequest(BaseModel):
@@ -105,31 +76,18 @@ class WsRestDeleteMemberRequest(BaseModel):
     subjectLookups: list[SubjectLookup]
 
 
-class RemoveMembersRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
-    WsRestDeleteMemberRequest: WsRestDeleteMemberRequest
-
-
 class WsRestGetSubjectsRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
-    includeSubjectDetail: bool
+    includeSubjectDetail: GrouperBool
     wsSubjectLookups: list[SubjectLookup]
     # attributes to return besides Grouper's defaults; the response lists them all in subjectAttributeNames
     subjectAttributeNames: Optional[list[str]] = None
-
-    @field_serializer('includeSubjectDetail')
-    def serialize_include_subject_detail(self, value) -> str:
-        return 'T' if value else 'F'
-
-
-class GetUsersRequest(BaseModel):
-    WsRestGetSubjectsRequest: WsRestGetSubjectsRequest
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
 
 
 class WsGroup(TypedDict):
     extension: str
     name: str
+
 
 class WsGroupToSave(TypedDict):
     wsGroupLookup: WsGroupLookup
@@ -141,26 +99,11 @@ class WsRestGroupSaveRequest(BaseModel):
     wsGroupToSaves: list[WsGroupToSave]
 
 
-class SaveGroupRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
-    WsRestGroupSaveRequest: WsRestGroupSaveRequest
-
-
 class WsRestGroupDeleteRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
     wsGroupLookups: list[WsGroupLookup]
 
 
-class DeleteGroupRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
-    WsRestGroupDeleteRequest: WsRestGroupDeleteRequest
-
-
 class WsRestHasMemberRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
     subjectLookups: list[SubjectLookup]
-
-
-class HasMemberRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
-    WsRestHasMemberRequest: WsRestHasMemberRequest

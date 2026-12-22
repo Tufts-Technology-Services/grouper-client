@@ -1,17 +1,20 @@
 [project]
 name = "grouper-client"
-version = "0.2.1"
+version = "1.0.0"
 description = "Python client for Grouper API used for HPC user management"
 readme = "README.md"
 authors = [
   {name = "Chris Barnett", email = "Christopher.Barnett@tufts.edu"},
 ]
-requires-python = ">= 3.8"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "requests",
     "pyjwt",
     "cryptography",
-    "pydantic"
+    "pydantic>=2",
+    "typing-extensions"
 ]
 
 [build-system]

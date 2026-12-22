@@ -35,8 +35,8 @@ class AbstractClient:
         """
         Send a request and return requests' Response, retrying as Grouper needs.
 
-        A response refused as unauthorised (401 or 403) means the token has expired: it is renewed
-        and the request sent again. A request that times out is sent again as it was. Either way
+        A response refused as unauthorised (401 or 403) is taken to mean the token has expired: it is
+        renewed and the request sent again. A request that times out is sent again as it was. Either way
         there are at most `retries` more attempts, and the answer is the last attempt's. Any other
         HTTP error is raised at once, as requests' HTTPError.
 
@@ -76,7 +76,7 @@ class AbstractClient:
         return self._send_body('POST', endpoint, payload, headers, skip_auth)
 
     def _send_put_request(self, endpoint, payload, headers=None, skip_auth=False):
-        return self._send_body('PATCH', endpoint, payload, headers, skip_auth)
+        return self._send_body('PUT', endpoint, payload, headers, skip_auth)
 
     def _send_patch_request(self, endpoint, payload, headers=None, skip_auth=False):
         return self._send_body('PATCH', endpoint, payload, headers, skip_auth)
