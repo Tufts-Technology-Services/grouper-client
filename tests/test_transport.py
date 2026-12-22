@@ -114,3 +114,11 @@ def test_a_delete_without_a_body_is_retried_the_same_way(client, answer_in_turn)
 
     assert client._send_delete_request("groups/x") == {"status": 200}
     assert [request["method"] for request in sent] == ["DELETE", "DELETE"]
+
+
+def test_a_put_is_sent_as_a_put(client, answer_in_turn):
+    sent = answer_in_turn(response(200, {}))
+
+    client._send_put_request("groups", {"x": 1})
+
+    assert sent[0]["method"] == "PUT"

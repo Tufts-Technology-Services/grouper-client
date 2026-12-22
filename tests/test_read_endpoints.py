@@ -107,6 +107,59 @@ class TestGetUsersByUsername:
             client.get_users_by_username(["zzprobe99"])
 
 
+    def test_returns_a_list_of_usernames(self, grouper_answering):
+        client = grouper_answering(subjects_response({"id": "1", "resultCode": "SUCCESS", "attributeValues": ["rtest01"]}))
+
+        assert client.get_users_by_username(["rtest01"]) == ["rtest01"]
+
+
+def subjects_response(*subjects):
+    return {
+        "WsGetSubjectsResults": {
+            "subjectAttributeNames": ["uid"],
+            "wsSubjects": list(subjects),
+            "resultMetadata": {"resultCode": "SUCCESS", "success": "T"},
+        }
+    }
+
+
+class TestUserExists:
+    def test_a_user_grouper_finds_exists(self, grouper_answering):
+        client = grouper_answering(subjects_response({"id": "1", "resultCode": "SUCCESS", "attributeValues": ["rtest01"]}))
+
+        assert client.user_exists("rtest01") is True
+
+    def test_an_unknown_username_does_not(self, grouper_answering):
+        client = grouper_answering(
+            subjects_response({"identifierLookup": "zzprobe99", "resultCode": "SUBJECT_NOT_FOUND", "success": "F"})
+        )
+
+        assert client.user_exists("zzprobe99") is False
+
+    def test_a_username_matching_several_subjects_raises(self, grouper_answering):
+        """SUBJECT_DUPLICATE is from Grouper's source, not a probe."""
+        client = grouper_answering(
+            subjects_response({"identifierLookup": "rtest01", "resultCode": "SUBJECT_DUPLICATE", "success": "F"})
+        )
+
+        with pytest.raises(ValueError, match="Multiple users"):
+            client.user_exists("rtest01")
+
+
+class TestGetGroups:
+    def test_lists_the_groups_extensions(self, grouper_answering):
+        client = grouper_answering({"WsFindGroupsResults": {"groupResults": [GROUP]}})
+
+        assert client.get_groups() == ["lab_grp"]
+
+    @pytest.mark.parametrize("details", [True, False])
+    def test_no_groups_is_an_empty_list(self, grouper_answering, details):
+        """Grouper leaves groupResults out when it finds none, as for a missing group."""
+        client = grouper_answering({"WsFindGroupsResults": {"resultMetadata": {"resultCode": "SUCCESS", "success": "T"}}})
+
+        assert client.get_groups(details=details) == []
+
+
 class TestGetGroupsForMember:
     def test_returns_grouper_s_results_for_the_member(self, grouper_answering):
         other_group = dict(GROUP, extension="other_grp", name=f"{STEM}:other_grp", displayName=f"{STEM}:other_grp")

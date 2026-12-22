@@ -168,7 +168,8 @@ class GrouperClient(AbstractClient):
             includeGroupDetail=True
         ))
         r = self._send_post_request("groups", payload.model_dump(exclude_unset=True))
-        r = r['WsFindGroupsResults']['groupResults']
+        # Grouper leaves groupResults out when it finds no groups
+        r = r['WsFindGroupsResults'].get('groupResults', [])
         if not details:
             return [i['extension'] for i in r]
         else:
@@ -422,7 +423,7 @@ class GrouperClient(AbstractClient):
     def __extract_and_validate_users_found(self, subject_list, member_ids):
         if len(subject_list.items()) != len(member_ids):
             raise ValueError(f"Not all members were found in grouper: {subject_list}")
-        return subject_list.values()
+        return list(subject_list.values())
 
     def get_users_by_username(self, usernames):
         """
@@ -432,6 +433,16 @@ class GrouperClient(AbstractClient):
         :return: A list of usernames for the provided usernames.
         :raises ValueError: If not all members are found in Grouper.
         """
+        subject_list = self.__handle_get_users_response(self.__look_up_usernames(usernames))
+        return self.__extract_and_validate_users_found(subject_list, usernames)
+
+    def __look_up_usernames(self, usernames):
+        """
+        Asks Grouper for the subjects with these usernames.
+
+        :param usernames: A list of usernames.
+        :return: The response from the Grouper API.
+        """
         payload = GetUsersRequest(
             WsRestGetSubjectsRequest=WsRestGetSubjectsRequest(
                 includeSubjectDetail=False,
@@ -439,9 +450,7 @@ class GrouperClient(AbstractClient):
                 subjectAttributeNames=[USERNAME_ATTRIBUTE],
         ))
 
-        r = self._send_post_request("subjects", payload.model_dump(exclude_unset=True))
-        subject_list = self.__handle_get_users_response(r)
-        return self.__extract_and_validate_users_found(subject_list, usernames)
+        return self._send_post_request("subjects", payload.model_dump(exclude_unset=True))
 
     def user_exists(self, username):
         """
@@ -449,14 +458,13 @@ class GrouperClient(AbstractClient):
 
         :param username: The username of the user.
         :return: True if the user exists, False otherwise.
+        :raises ValueError: If the username matches more than one user.
         """
-        r = self.get_users_by_username([username])
-        if len(r) == 0:
-            return False
-        if len(r) > 1:
+        response = self.__look_up_usernames([username])
+        if any(i['resultCode'] == 'SUBJECT_DUPLICATE' for i in response['WsGetSubjectsResults']['wsSubjects']):
             raise ValueError(
                 f"Multiple users found with the same username: {username}")
-        return True
+        return len(self.__handle_get_users_response(response)) > 0
 
     def create_group(self, group_name):
         """

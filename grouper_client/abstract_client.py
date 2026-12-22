@@ -76,7 +76,7 @@ class AbstractClient:
         return self._send_body('POST', endpoint, payload, headers, skip_auth)
 
     def _send_put_request(self, endpoint, payload, headers=None, skip_auth=False):
-        return self._send_body('PATCH', endpoint, payload, headers, skip_auth)
+        return self._send_body('PUT', endpoint, payload, headers, skip_auth)
 
     def _send_patch_request(self, endpoint, payload, headers=None, skip_auth=False):
         return self._send_body('PATCH', endpoint, payload, headers, skip_auth)
