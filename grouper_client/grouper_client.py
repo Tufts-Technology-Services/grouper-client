@@ -95,7 +95,8 @@ class GrouperClient(AbstractClient):
           AD's employeeNumber). Not their username, Unix UID or AD SID, nor what Grouper calls a
           member ID.
         - group_name: a group's name without the stem: 'lab_grp', not 'RTGID:app:Deploy:lab_grp'.
-        - group ID: Grouper's uuid for a group. Not its Unix GID or AD SID.
+        - group ID: Grouper's uuid for a group. Not its Unix GID, AD SID or AD GUID. To find a
+          group in AD, use its name.
 
     Any method that calls Grouper raises requests' HTTPError if Grouper answers with an HTTP error, and
     requests' other exceptions, such as Timeout, if it can't get an answer. A group or user that doesn't
