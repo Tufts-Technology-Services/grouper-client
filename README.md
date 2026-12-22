@@ -225,6 +225,8 @@ except GroupNotFoundError as error:
 - `api.get_qualified_groupname(group_name)`: Returns the group's full name.
 
 It also has the requests that the methods above are built on; see `grouper_client/api.py`.
+[docs/grouper-requests.md](docs/grouper-requests.md) shows each of them as it is sent, with HTTP verb, URL and
+JSON, and what Grouper answers.
 
 ### Things to know
 - Usernames are read from the subject attribute `uid`, so your Grouper has to return it. Without it,
@@ -270,7 +272,7 @@ removes the `--member` person, and deletes both groups. It stops if either alrea
 
 It also prints your Grouper's version. With `--record FILE` it writes a Markdown page of the requests it sent and
 the answers it got: HTTP verb, URL, JSON and status. Names and IDs in it are replaced by made-up ones, but look it
-over before you publish it.
+over before you publish it. [docs/grouper-requests.md](docs/grouper-requests.md) was made this way.
 
 ## License
 MIT. See [LICENSE](LICENSE).
