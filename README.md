@@ -62,7 +62,7 @@ usually means that the key file has no label lines, or the wrong ones.
 
 You can install the package using pip:
 ```bash
-pip install grouper-client@git+https://github.com/Tufts-Technology-Services/hpc-grouper-client.git
+pip install "grouper-client@git+https://github.com/Tufts-Technology-Services/grouper-client.git@v1.0.0"
 ```
 
 ## Usage
