@@ -119,3 +119,6 @@ Helpers for reading Grouper's responses (static methods)
   end of a description, such as `Eileen Dover (edover02)`.
 - `member_outcomes(results)`: Turns the results of adding or removing members into a dict of username to
   `True` or `False`.
+
+## License
+MIT. See [LICENSE](LICENSE).
