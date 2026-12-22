@@ -107,30 +107,3 @@ def test_user_lookups_are_read_from_the_uid(lookup):
     assert request["subjectAttributeNames"] == ["uid"]
     assert request["includeSubjectDetail"] == "F"
     assert list(users) == ["kpark12"]
-
-
-# extract_username is no longer how the client reads usernames, but stays for callers that parse
-# descriptions themselves
-
-
-@pytest.mark.parametrize(
-    "attributes, expected",
-    [
-        (["Eileen Dover (edover02)"], "edover02"),
-        (["Kim(Jiwoo) Park (kpark12)"], "kpark12"),
-        # the display name first, as Grouper sends it by default
-        (JIWOO, "kpark12"),
-        (["Eileen Dover"], None),
-        ([], None),
-        (None, None),
-    ],
-)
-def test_extract_username_reads_the_username_at_the_end_of_a_value(attributes, expected):
-    assert GrouperClient.extract_username(attributes) == expected
-
-
-def test_extract_username_reads_only_the_description_when_the_attribute_names_are_known():
-    # a display name ending in parentheses would otherwise be read as a username
-    attributes = ["Jack Smith (Jack)", "Jack Smith (jsmith01)"]
-
-    assert GrouperClient.extract_username(attributes, attribute_names=["name", "description"]) == "jsmith01"

@@ -152,8 +152,6 @@ Users
 
 Helpers for reading Grouper's responses (static methods)
 - `read_username(attribute_values, attribute_names)`: Reads a username from a subject's `uid` attribute.
-- `extract_username(subject_attributes, attribute_names=None)`: Parses a username in parentheses from the
-  end of a description, such as `Eileen Dover (edover02)`.
 - `member_outcomes(results)`: Turns the results of adding or removing members into a dict of username to
   `True` or `False`.
 

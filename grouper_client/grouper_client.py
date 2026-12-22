@@ -32,7 +32,6 @@ Usage:
     Instantiate the `GrouperClient` class and use its methods to interact with the Grouper API.
 """
 import os
-import re
 from urllib.parse import quote
 import datetime
 import jwt
@@ -71,9 +70,6 @@ logger = logging.getLogger('grouper_client')
 # the subject attribute holding the username; asked for by name, since Grouper's defaults leave it out
 USERNAME_ATTRIBUTE = 'uid'
 
-# a username in parentheses at the end of a subject's description: "Eileen Dover (edover02)"
-USERNAME_AT_END = re.compile(r'\(([^()\s]+)\)\s*$')
-
 
 class GrouperClient(AbstractClient):
     """
@@ -111,7 +107,6 @@ class GrouperClient(AbstractClient):
         - remove_members_from_group: Removes members from a specific group.
         - member_outcomes: Reads which members were added or removed from Grouper's results.
         - read_username: Reads a username from a subject's uid attribute.
-        - extract_username: Parses a username from the end of a subject's description.
         - get_users_by_id: Retrieves the usernames of users, by subject ID.
         - get_users_by_username: Looks users up by username, checking that all of them exist.
         - user_exists: Checks if a specific user exists in Grouper.
@@ -401,33 +396,6 @@ class GrouperClient(AbstractClient):
         if index >= len(attribute_values):
             return None
         return (attribute_values[index] or "").strip() or None
-
-    @staticmethod
-    def extract_username(subject_attributes, attribute_names=None):
-        """
-        Parses the subject attributes to extract the username in parentheses at the end of the
-        description, as in "Eileen Dover (edover02)". The client reads usernames with read_username
-        instead; this is for callers that have only a description.
-
-        :param subject_attributes: The subject attributes list.
-        :param attribute_names: The names of those attributes, in the same order, as the response's
-            subjectAttributeNames gives them. With "description" among them, only that value is read.
-        :return: The extracted username or None if not found.
-        """
-        if not subject_attributes:
-            return None
-        values = subject_attributes
-        if attribute_names and "description" in attribute_names:
-            index = list(attribute_names).index("description")
-            if index < len(subject_attributes):
-                values = [subject_attributes[index]]
-        for value in values:
-            # "Eileen Dover (edover02)" gives "edover02". Only parentheses at the very end count: a
-            # display name can have its own, as "Kim(Jiwoo) Park" does.
-            match = USERNAME_AT_END.search(value or "")
-            if match:
-                return match.group(1)
-        return None
 
     def get_users_by_id(self, member_ids):
         """
