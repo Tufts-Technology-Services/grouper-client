@@ -29,9 +29,7 @@ which can include people's names and usernames.
 import argparse
 import sys
 
-import requests
-
-from grouper_client.grouper_client import GrouperClient, GroupNotFoundError
+from grouper_client import GrouperClient, GroupNotFoundError, OutOfScopeError, UserNotFoundError
 
 NO_SUCH_GROUP = "zz_grouper_probe_no_such_group"
 NO_SUCH_PERSON = "zzprobe99"
@@ -76,104 +74,113 @@ def describe_error(error):
     return f"raised {error!r} {body[:1000]}".rstrip()
 
 
-def same_names(expected):
-    """Accepts these usernames in any order or case."""
-    return lambda names: sorted(str(name).lower() for name in names) == sorted(name.lower() for name in expected)
+def ignoring_case(expected):
+    """Accepts an answer that is equal but for the case of its text, since Grouper's usernames can differ in it."""
+
+    def lower(value):
+        if isinstance(value, dict):
+            return {key: lower(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return sorted((lower(item) for item in value), key=str)
+        return value.lower() if isinstance(value, str) else value
+
+    return lambda answer: lower(answer) == lower(expected)
 
 
 def check_users(checks, client, member):
     checks.expect("user_exists: a real user", lambda: client.user_exists(member), True)
     checks.expect("user_exists: an unknown user is False", lambda: client.user_exists(NO_SUCH_PERSON), False)
     checks.expect(
-        "get_users_by_username: a list with the username",
-        lambda: client.get_users_by_username([member]),
-        lambda users: isinstance(users, list) and same_names([member])(users),
-    )
-    checks.expect_error(
-        "get_users_by_username: an unknown user raises ValueError",
-        lambda: client.get_users_by_username([member, NO_SUCH_PERSON]),
-        ValueError,
-    )
-    checks.expect_error(
-        "get_users_by_username: a repeated user raises ValueError",
-        lambda: client.get_users_by_username([member, member]),
-        ValueError,
+        "get_groups_for_member: a list of names",
+        lambda: client.get_groups_for_member(member),
+        lambda names: isinstance(names, list) and all(isinstance(name, str) for name in names),
     )
     checks.expect(
-        "get_groups_for_member: a dict of results",
-        lambda: client.get_groups_for_member(member),
-        lambda answer: isinstance(answer["results"], list),
+        "get_groups_for_member: only groups under the stem",
+        lambda: client.get_groups_for_member(member, details=True),
+        lambda groups: all(group["full_name"].startswith(f"{client.api.stem}:") for group in groups),
+    )
+    checks.expect(
+        "get_groups_for_member: everywhere includes at least those",
+        lambda: client.get_groups_for_member(member, everywhere=True),
+        lambda names: set(client.get_groups_for_member(member)) <= set(names),
     )
     checks.expect_error(
-        "get_groups_for_member: an unknown user raises HTTPError",
+        "get_groups_for_member: an unknown user raises UserNotFoundError",
         lambda: client.get_groups_for_member(NO_SUCH_PERSON),
-        requests.HTTPError,
+        UserNotFoundError,
+    )
+    checks.expect_error(
+        "api.get_users_by_id: an unknown ID raises UserNotFoundError",
+        lambda: client.api.get_users_by_id([NO_SUCH_PERSON]),
+        UserNotFoundError,
     )
 
 
 def check_missing_group(checks, client, member):
     checks.expect("group_exists: an unknown group is False", lambda: client.group_exists(NO_SUCH_GROUP), False)
-    checks.expect(
-        "get_group: an unknown group has no groupResults",
-        lambda: client.get_group(NO_SUCH_GROUP),
-        lambda answer: "groupResults" not in answer,
-    )
-    checks.expect_error(
-        "get_group_id: an unknown group raises GroupNotFoundError",
-        lambda: client.get_group_id(NO_SUCH_GROUP),
-        GroupNotFoundError,
-    )
-    checks.expect_error(
-        "is_user_in_group: an unknown group raises GroupNotFoundError",
-        lambda: client.is_user_in_group(NO_SUCH_GROUP, member),
-        GroupNotFoundError,
-    )
-    checks.expect_error(
-        "get_group_members: an unknown group raises GroupNotFoundError",
-        lambda: client.get_group_members(NO_SUCH_GROUP),
-        GroupNotFoundError,
-    )
+    calls = {
+        "get_group_members": lambda: client.get_group_members(NO_SUCH_GROUP),
+        "get_nested_groups": lambda: client.get_nested_groups(NO_SUCH_GROUP),
+        "is_user_in_group": lambda: client.is_user_in_group(NO_SUCH_GROUP, member),
+        "api.get_group": lambda: client.api.get_group(NO_SUCH_GROUP),
+        "api.get_group_id": lambda: client.api.get_group_id(NO_SUCH_GROUP),
+    }
+    for method, call in calls.items():
+        checks.expect_error(f"{method}: an unknown group raises GroupNotFoundError", call, GroupNotFoundError)
 
 
 def check_group_list(checks, client):
     checks.expect(
-        "get_groups: a page of names",
-        lambda: client.get_groups(page_size=2),
+        "api.get_groups: a page of names",
+        lambda: client.api.get_groups(page_size=2),
         lambda names: isinstance(names, list) and 0 < len(names) <= 2 and all(isinstance(i, str) for i in names),
     )
     checks.expect(
-        "get_groups: details gives dicts",
-        lambda: client.get_groups(page_size=2, details=True),
-        lambda groups: 0 < len(groups) <= 2 and all(i["name"].startswith(f"{client.stem}:") for i in groups),
+        "api.get_groups: details gives dicts",
+        lambda: client.api.get_groups(page_size=2, details=True),
+        lambda groups: 0 < len(groups) <= 2 and all(i["name"].startswith(f"{client.api.stem}:") for i in groups),
     )
     checks.expect(
-        "get_groups: a page past the end is an empty list",
-        lambda: client.get_groups(page_number=100000, page_size=100),
+        "api.get_groups: a page past the end is an empty list",
+        lambda: client.api.get_groups(page_number=100000, page_size=100),
         [],
     )
 
 
 def check_group(checks, client, group):
     """Checks on a real group with people in it. Changes nothing."""
+    full_name = client.api.get_qualified_groupname(group)
     checks.expect("group_exists: a real group", lambda: client.group_exists(group), True)
+    checks.expect("group_exists: by its full name", lambda: client.group_exists(full_name), True)
     checks.expect(
-        "get_group: the group is in groupResults",
-        lambda: client.get_group(group),
-        lambda answer: [i["name"] for i in answer["groupResults"]] == [client.get_qualified_groupname(group)],
+        "get_nested_groups: a list of names",
+        lambda: client.get_nested_groups(group),
+        lambda names: isinstance(names, list) and all(isinstance(name, str) for name in names),
     )
-    checks.expect("get_group_id: a uuid", lambda: client.get_group_id(group), lambda uuid: isinstance(uuid, str))
+    checks.expect(
+        "api.get_group: the group", lambda: client.api.get_group(group), lambda answer: answer["name"] == full_name
+    )
+    group_id = checks.expect(
+        "api.get_group_id: a uuid", lambda: client.api.get_group_id(group), lambda uuid: isinstance(uuid, str)
+    )
     members = checks.expect(
-        "get_group_members: subject IDs to usernames, at least one of them known",
-        lambda: client.get_group_members(group),
-        lambda answer: isinstance(answer, dict) and any(answer.values()),
+        "get_group_members: details, at least one of them with a username",
+        lambda: client.get_group_members(group, details=True),
+        lambda answer: any(member["username"] for member in answer),
     )
-    person = next(((pk, name) for pk, name in (members or {}).items() if name), None)
-    if person is None:
+    people = [member for member in members or [] if member["username"]]
+    if not people:
         return
-    subject_id, username = person
     checks.expect(
-        "get_users_by_id: a member's subject ID gives their username",
-        lambda: client.get_users_by_id([subject_id]),
+        "get_group_members: the usernames alone",
+        lambda: client.get_group_members(group),
+        ignoring_case([person["username"] for person in people]),
+    )
+    username, subject_id = people[0]["username"], people[0]["subject_id"]
+    checks.expect(
+        "api.get_users_by_id: a member's subject ID gives their username",
+        lambda: client.api.get_users_by_id([subject_id]),
         {subject_id: username},
     )
     checks.expect("is_user_in_group: a member", lambda: client.is_user_in_group(group, username), True)
@@ -181,14 +188,14 @@ def check_group(checks, client, group):
         "is_user_in_group: an unknown user is False", lambda: client.is_user_in_group(group, NO_SUCH_PERSON), False
     )
     checks.expect(
-        "get_groups_for_member: includes the group",
-        lambda: client.get_groups_for_member(username),
-        lambda answer: client.get_qualified_groupname(group) in [i["name"] for i in answer["results"][0]["wsGroups"]],
+        "get_groups_for_member: includes the group, with its ID",
+        lambda: client.get_groups_for_member(username, details=True),
+        lambda groups: (full_name, group_id) in [(i["full_name"], i["group_id"]) for i in groups],
     )
 
 
 def check_token_renewal(checks, client):
-    client.token = "not-a-valid-token"
+    client.api.token = "not-a-valid-token"
     checks.expect("a refused token is renewed", lambda: client.group_exists(NO_SUCH_GROUP), False)
 
 
@@ -197,18 +204,36 @@ def check_writes(checks, client, member, group):
     nested = f"{group}_nested"
     for name in (group, nested):
         if client.group_exists(name):
-            raise SystemExit(f"{client.get_qualified_groupname(name)} already exists; nothing changed. Use another name.")
+            full_name = client.api.get_qualified_groupname(name)
+            raise SystemExit(f"{full_name} already exists; nothing changed. Use another name.")
+    # refused by the client, so nothing is sent; and there is no such stem in case it isn't
+    elsewhere = f"zz_grouper_probe_no_such_stem:{NO_SUCH_GROUP}"
+    for method in (client.create_group, client.delete_group):
+        label = f"{method.__name__}: a group outside the stem raises OutOfScopeError"
+        checks.expect_error(label, lambda method=method: method(elsewhere), OutOfScopeError)
     try:
         for name in (group, nested):
             checks.expect(f"create_group: {name}", lambda name=name: client.create_group(name), True)
         checks.expect("create_group: an existing group is True", lambda: client.create_group(group), True)
         checks.expect("group_exists: the new group", lambda: client.group_exists(group), True)
-        checks.expect("get_group_members: an empty group is {}", lambda: client.get_group_members(group), {})
+        checks.expect("get_group_members: an empty group is []", lambda: client.get_group_members(group), [])
         check_direct_member(checks, client, member, group)
         check_nested_member(checks, client, member, group, nested)
     finally:
         for name in (group, nested):
             delete_throwaway_group(checks, client, name)
+
+
+def in_group(*usernames, not_found=()):
+    """Accepts this answer from add_members_to_group."""
+    return ignoring_case({"in_group": list(usernames), "not_found": list(not_found)})
+
+
+def not_in_group(*usernames, in_nested_group=(), not_found=()):
+    """Accepts this answer from remove_members_from_group."""
+    return ignoring_case(
+        {"not_in_group": list(usernames), "in_nested_group": list(in_nested_group), "not_found": list(not_found)}
+    )
 
 
 def check_direct_member(checks, client, member, group):
@@ -218,58 +243,108 @@ def check_direct_member(checks, client, member, group):
     def remove(*usernames):
         return client.remove_members_from_group(group, list(usernames))
 
-    checks.expect_error(
-        "add_members_to_group: an unknown user raises HTTPError", lambda: add(NO_SUCH_PERSON, member), requests.HTTPError
-    )
+    checks.expect("add_members_to_group: nobody", lambda: add(), in_group())
     checks.expect(
-        "is_user_in_group: but the real user with them was added", lambda: client.is_user_in_group(group, member), True
+        "add_members_to_group: an unknown user is not_found, and the real one is added",
+        lambda: add(NO_SUCH_PERSON, member),
+        in_group(member, not_found=[NO_SUCH_PERSON]),
     )
-    checks.expect("remove_members_from_group: that user", lambda: remove(member), {member: True})
-    checks.expect("add_members_to_group: a user", lambda: add(member), {member: True})
     checks.expect("is_user_in_group: they are a member", lambda: client.is_user_in_group(group, member), True)
-    checks.expect("add_members_to_group: again is True", lambda: add(member), {member: True})
+    checks.expect("add_members_to_group: an existing member is in_group", lambda: add(member), in_group(member))
     checks.expect(
-        "get_group_members: them alone",
-        lambda: client.get_group_members(group),
-        lambda members: same_names([member])(members.values()),
+        "add_members_to_group: only an unknown user", lambda: add(NO_SUCH_PERSON), in_group(not_found=[NO_SUCH_PERSON])
     )
-    checks.expect("remove_members_from_group: the user", lambda: remove(member), {member: True})
+    checks.expect("get_group_members: them alone", lambda: client.get_group_members(group), ignoring_case([member]))
+    checks.expect(
+        "remove_members_from_group: an unknown user is not_found, and the real one is removed",
+        lambda: remove(NO_SUCH_PERSON, member),
+        not_in_group(member, not_found=[NO_SUCH_PERSON]),
+    )
     checks.expect("is_user_in_group: no longer a member", lambda: client.is_user_in_group(group, member), False)
-    checks.expect("remove_members_from_group: again is True", lambda: remove(member), {member: True})
     checks.expect(
-        "remove_members_from_group: an unknown user is True", lambda: remove(NO_SUCH_PERSON), {NO_SUCH_PERSON: True}
+        "remove_members_from_group: someone who isn't a member is not_in_group",
+        lambda: remove(member),
+        not_in_group(member),
     )
+    checks.expect("add_members_to_group: one new user", lambda: add(member), in_group(member))
+    checks.expect("remove_members_from_group: one user", lambda: remove(member), not_in_group(member))
     for method in (client.add_members_to_group, client.remove_members_from_group):
-        checks.expect_error(
-            f"{method.__name__}: an unknown group raises HTTPError",
-            lambda method=method: method(NO_SUCH_GROUP, [member]),
-            requests.HTTPError,
-        )
+        for usernames in ([member], []):
+            checks.expect_error(
+                f"{method.__name__}: an unknown group raises GroupNotFoundError, with {len(usernames)} to change",
+                lambda method=method, usernames=usernames: method(NO_SUCH_GROUP, usernames),
+                GroupNotFoundError,
+            )
 
 
 def check_nested_member(checks, client, member, group, nested):
-    """Someone who is a member only through another group."""
-    nested_name = client.get_qualified_groupname(nested)
-    checks.expect("nested: add the user", lambda: client.add_members_to_group(nested, [member]), {member: True})
+    """Someone who is a member through another group: at first only that way, then directly too."""
+    nested_name = client.api.get_qualified_groupname(nested)
+    checks.expect("nested: add the user", lambda: client.add_members_to_group(nested, [member]), in_group(member))
     checks.expect(
-        "nested: add the nested group", lambda: client.add_members_to_group(group, [nested_name]), {nested_name: True}
+        "nested: add the nested group",
+        lambda: client.add_members_to_group(group, [nested_name]),
+        in_group(nested_name),
     )
     checks.expect("nested: is_user_in_group is True", lambda: client.is_user_in_group(group, member), True)
     checks.expect(
-        "nested: get_group_members has the user, and the group itself as None",
-        lambda: client.get_group_members(group),
-        lambda members: sorted(str(name).lower() for name in members.values()) == sorted([member.lower(), "none"]),
+        "nested: get_group_members has only the user", lambda: client.get_group_members(group), ignoring_case([member])
     )
     checks.expect(
-        "nested: removing the user reports success", lambda: client.remove_members_from_group(group, [member]), {member: True}
+        "nested: its details have the group too, as None",
+        lambda: [i["username"] for i in client.get_group_members(group, details=True)],
+        ignoring_case([member, None]),
     )
-    checks.expect("nested: but they are still a member", lambda: client.is_user_in_group(group, member), True)
+    checks.expect(
+        "nested: get_groups_for_member has both groups",
+        lambda: client.get_groups_for_member(member, full_names=True),
+        lambda names: {client.api.get_qualified_groupname(group), nested_name} <= set(names),
+    )
+    checks.expect(
+        "nested: get_nested_groups has the nested group",
+        lambda: client.get_nested_groups(group, full_names=True),
+        [nested_name],
+    )
+    checks.expect(
+        "nested: and has it as one the user is directly in",
+        lambda: client.get_nested_groups(group, member, full_names=True),
+        [nested_name],
+    )
+    checks.expect(
+        "nested: removing the user reports in_nested_group",
+        lambda: client.remove_members_from_group(group, [member]),
+        not_in_group(in_nested_group=[member]),
+    )
+    checks.expect("nested: they are still a member", lambda: client.is_user_in_group(group, member), True)
+    checks.expect(
+        "nested: add the user directly too", lambda: client.add_members_to_group(group, [member]), in_group(member)
+    )
+    checks.expect(
+        "nested: removing them again reports in_nested_group",
+        lambda: client.remove_members_from_group(group, [member]),
+        not_in_group(in_nested_group=[member]),
+    )
+    checks.expect(
+        "nested: removing them from what get_nested_groups gives",
+        lambda: [client.remove_members_from_group(i, [member]) for i in client.get_nested_groups(group, member)],
+        lambda answers: len(answers) == 1 and not_in_group(member)(answers[0]),
+    )
+    checks.expect("nested: so they aren't a member", lambda: client.is_user_in_group(group, member), False)
+    checks.expect(
+        "nested: get_nested_groups no longer has any for them", lambda: client.get_nested_groups(group, member), []
+    )
+    checks.expect(
+        "nested: remove the nested group",
+        lambda: client.remove_members_from_group(group, [nested_name]),
+        not_in_group(nested_name),
+    )
+    checks.expect("nested: so none are nested", lambda: client.get_nested_groups(group), [])
 
 
 def delete_throwaway_group(checks, client, name):
     checks.expect(f"delete_group: {name}", lambda: client.delete_group(name), True)
     if checks.expect(f"group_exists: {name} is gone", lambda: client.group_exists(name), False) is not False:
-        print(f"      DELETE BY HAND: {client.get_qualified_groupname(name)}")
+        print(f"      DELETE BY HAND: {client.api.get_qualified_groupname(name)}")
 
 
 def run_probe(client, member, group=None, write_group=None):
@@ -298,7 +373,7 @@ def main():
     parser.add_argument("--write", metavar="NEW_GROUP", help="CHANGES GROUPER: create, use and delete NEW_GROUP and NEW_GROUP_nested; neither may exist yet")
     args = parser.parse_args()
     client = GrouperClient()
-    print(f"{client.url}, stem {client.stem}\n")
+    print(f"{client.api.url}, stem {client.api.stem}\n")
     sys.exit(1 if run_probe(client, args.member, args.group, args.write) else 0)
 
 

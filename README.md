@@ -76,13 +76,13 @@ These environment variables are optional, and are also read at import:
 
 Example with environment variables set:
 ```python
-from grouper_client.grouper_client import GrouperClient
+from grouper_client import GrouperClient
 client = GrouperClient()
 ```
 
 Example with parameters provided directly:
 ```python
-from grouper_client.grouper_client import GrouperClient
+from grouper_client import GrouperClient
 client = GrouperClient(
     base_url='https://grouper.example.com/grouper-ws/servicesRest/json/2.4.000/',
     entity_id='your-entity-id',
@@ -93,10 +93,11 @@ client = GrouperClient(
 
 Example of managing a group:
 ```python
-client.create_group('lab_grp')
-client.add_members_to_group('lab_grp', ['edover02', 'rtest01'])  # {'edover02': True, 'rtest01': True}
+client.create_group('lab_grp')                                   # True
+client.add_members_to_group('lab_grp', ['edover02', 'nosuch01'])  # {'in_group': ['edover02'], 'not_found': ['nosuch01']}
 client.is_user_in_group('lab_grp', 'edover02')                   # True
-client.get_group_members('lab_grp')                              # {'<subject id>': 'edover02', ...}
+client.get_group_members('lab_grp')                              # ['edover02']
+client.get_groups_for_member('edover02')                         # ['lab_grp']
 ```
 
 ### Names and IDs
@@ -107,12 +108,12 @@ The last column is where to find the same value in AD at Tufts.
 |---|---|---|---|
 | `username` | A person's login name. At Tufts, their UTLN. | `edover02` | `sAMAccountName` |
 | `subject_id` | Grouper's fixed identifier for a person. At Tufts, their trunk ID. | `1B3D5F7A9C2E4A6C8E0B2D4F6A8C0E2D` | `employeeNumber` and `tuftsEduTRUNK` |
-| `group_name` | A group's name without the stem | `lab_grp` | `sAMAccountName`, for groups that Grouper sends to AD |
-| group ID | Grouper's uuid for a group. `get_group_id` returns it; no method takes it. | `e0d1c2b3a4958677685940a3b2c1d0e9` | Not in AD, as far as we can tell. Find the group by name. |
+| `group_name`, or `name` in results | A group's name without the stem, or its full name if it isn't directly under the stem | `lab_grp` | `sAMAccountName`, for groups that Grouper sends to AD |
+| `group_id` | Grouper's uuid for a group. No method takes it. | `e0d1c2b3a4958677685940a3b2c1d0e9` | Not in AD, as far as we can tell. Find the group by name. |
 | stem | The Grouper folder that holds your groups | `YOUR_BASE:app:APPNAME` | – |
 | entity ID | What identifies your application when it signs in to Grouper | The part between `jwtUser_` and `_jwt` in [Creating the key](#creating-the-key) | – |
 
-Almost every method takes usernames and group names. Only `get_users_by_id` takes subject IDs.
+Methods take usernames and group names. Only `api.get_users_by_id` takes subject IDs.
 
 Some that are easy to mix up:
 - Grouper keeps the username in an attribute called `uid`. That isn't the numeric Unix UID, which is
@@ -122,64 +123,128 @@ Some that are easy to mix up:
 - Grouper also has a "member ID" for each person, which isn't their subject ID. No method takes one, and as
   far as we can tell it isn't in AD.
 
-### Things to know
-- Give group names without the stem: `lab_grp`, not `YOUR_BASE:app:APPNAME:lab_grp`. The client puts
-  the stem in front.
-- Usernames are read from the subject attribute `uid`, so your Grouper has to return it. Without it,
-  `get_group_members` and the `get_users_by_...` methods give `None` in place of usernames. To use
-  another attribute, change `USERNAME_ATTRIBUTE` in `grouper_client/grouper_client.py`.
-- Grouper calls anything that can be in a group, person or not, a *subject*. A group can be a member of
-  another group. `get_group_members` then lists it by its group ID, with `None` for the username.
-- Methods raise `requests.HTTPError` when Grouper answers with an HTTP error, and other `requests`
-  exceptions, such as `Timeout` and `ConnectionError`, when they can't get an answer. All of them are
-  kinds of `requests.RequestException`.
-- A group or user that doesn't exist isn't always an error. Depending on the method, you get an
-  `HTTPError`, a `ValueError`, or an ordinary result such as `False`. The list below says which.
-- `GroupNotFoundError` is a kind of `ValueError`. Import it with `from grouper_client import GroupNotFoundError`.
-- The tests' canned responses are based on Grouper 6.4. Other versions may answer differently.
+### Group names
+Give a group directly under your stem by its short name, `lab_grp`; the client puts the stem in front. Give one
+anywhere else by its full name, such as `YOUR_BASE:app:OTHERAPP:lab_grp` or `YOUR_BASE:app:APPNAME:folder:lab_grp`.
+A name with a colon is taken as a full name.
 
-### Methods:
+Methods return names in the same form, so you can pass them back in. Use `full_names=True` to get the full name
+of every group.
+
+You can look up groups anywhere your entity is allowed to, but the client only changes groups under your stem.
+Changing any other raises `OutOfScopeError` before anything is sent to Grouper. To allow more, give a higher stem as
+the scope:
+```python
+client = GrouperClient(scope='YOUR_BASE:app')
+```
+This is to catch mistakes. What your entity can really change is decided by its privileges in Grouper.
+
+### Methods
+
 Groups
-- `get_groups(page_number=1, page_size=10000, stem=None, details=False)`: Lists the groups at any depth
-  under a stem, one page at a time. Returns each group's extension (the last part of its name), or
-  Grouper's full group dicts with `details=True`.
-- `get_group(group_name)`: Looks up a group. Returns Grouper's `WsFindGroupsResults`; the group is in
-  its `groupResults` list, which is left out if there is no such group.
-- `get_group_id(group_name)`: Returns the group ID. An unknown group raises `GroupNotFoundError`.
-- `group_exists(group_name)`: Returns whether a group exists.
-- `create_group(group_name)`: Creates a group. Returns `True` if it was created or already existed.
-- `delete_group(group_name)`: Deletes a group. Returns `True` if it was deleted or didn't exist.
-- `get_qualified_groupname(group_name)`: Returns the group name with the stem in front.
+- `group_exists(group_name)`: Returns `True` or `False`.
+- `create_group(group_name)`: Returns `True` if the group was created or already existed.
+- `delete_group(group_name)`: Returns `True` if the group was deleted or didn't exist.
 
 Members
-- `get_group_members(group_name)`: Returns a dict of subject ID to username, including people who are
-  members through another group. An unknown group raises `GroupNotFoundError`.
-- `is_user_in_group(group_name, username)`: Returns whether a user is a member, directly or through
-  another group. An unknown user gives `False`; an unknown group raises
-  `GroupNotFoundError`.
-- `add_members_to_group(group_name, usernames)`: Adds members, keeping the existing ones. Returns
-  a dict of username to `True` or `False`. An unknown group raises `HTTPError`. So does any unknown username,
-  but **the others are still added**. To know who was added, add people one at a time or check
-  `get_group_members` afterwards.
-- `remove_members_from_group(group_name, usernames)`: Removes direct members. Returns a dict of
-  username to `True` or `False`. It is also `True` for someone who wasn't a member or doesn't exist, and for
-  someone who is still a member through another group. An unknown group raises `HTTPError`.
-- `get_groups_for_member(username)`: Returns Grouper's `WsGetGroupsResults` for a user. The groups
-  are in `['results'][0]['wsGroups']`, and can be anywhere in Grouper, not only under the stem. An unknown
-  user raises `HTTPError`.
+- `get_group_members(group_name, details=False)`: Returns a list of usernames, including people who are in the
+  group through a nested group (a group that is a member of it). With `details=True`, returns a list of dicts
+  instead. These include the nested groups themselves, which have no username:
+  ```python
+  [{'username': 'edover02', 'subject_id': '1B3D5F7A9C2E4A6C8E0B2D4F6A8C0E2D'},
+   {'username': None, 'subject_id': 'e0d1c2b3a4958677685940a3b2c1d0e9'}]
+  ```
+- `is_user_in_group(group_name, username)`: Returns whether a user is in the group, directly or through a
+  nested group. It is `False` for a user who doesn't exist.
+- `get_nested_groups(group_name, username=None, full_names=False)`: Returns a list of the names of the groups nested
+  in a group, at any level. With a `username`, returns only the nested groups that person is directly in. It is quick
+  even for a group with thousands of people. Groups that your entity can't see may be missing.
+- `add_members_to_group(group_name, usernames)`: Adds people, keeping the existing members. Returns a dict of
+  two lists:
+  - `in_group`: they are in the group now, whether or not they were before.
+  - `not_found`: there is no such user. The others are still added.
+- `remove_members_from_group(group_name, usernames)`: Removes people. Returns a dict of three lists:
+  - `not_in_group`: they aren't in the group now, whether or not they were before.
+  - `in_nested_group`: they are still in the group, through a nested group. Remove them from that group instead:
+    ```python
+    for nested in client.get_nested_groups('lab_grp', 'edover02'):
+        client.remove_members_from_group(nested, ['edover02'])
+    ```
+  - `not_found`: there is no such user.
 
 Users
-- `user_exists(username)`: Returns whether a user exists in Grouper. Raises `ValueError` if the username
-  matches more than one.
-- `get_users_by_id(subject_ids)`: Returns a dict of subject ID to username. Raises `ValueError` if any ID
-  isn't found or is repeated.
-- `get_users_by_username(usernames)`: Returns a list of the usernames, as Grouper has them. Raises
-  `ValueError` if any isn't found or is repeated.
+- `user_exists(username)`: Returns `True` or `False`. Raises `GrouperError` if Grouper can't tell, such as when
+  the username matches more than one person.
+- `get_groups_for_member(username, everywhere=False, details=False, full_names=False)`: Returns a list of the names of the groups
+  a user is in, directly or through nested groups. Only groups under your stem are included, unless you use
+  `everywhere=True`. With `details=True`, returns a list of dicts instead:
+  ```python
+  [{'name': 'lab_grp', 'full_name': 'YOUR_BASE:app:APPNAME:lab_grp', 'group_id': 'e0d1c2b3a4958677685940a3b2c1d0e9'}]
+  ```
 
-Helpers for reading Grouper's responses (static methods)
-- `read_username(attribute_values, attribute_names)`: Reads a username from a subject's `uid` attribute.
-- `member_outcomes(results)`: Turns the results of adding or removing members into a dict of username to
-  `True` or `False`.
+### Errors
+- `GroupNotFoundError`: the group doesn't exist. Raised by every method that looks up a group, except
+  `group_exists`, `create_group` and `delete_group`.
+- `UserNotFoundError`: the user doesn't exist. Raised by `get_groups_for_member` and `api.get_users_by_id`. Its
+  `users` lists who wasn't found.
+- `OutOfScopeError`: the change was to a group outside the client's scope, so it wasn't sent.
+- `GrouperError`: Grouper answered, but couldn't do what was asked for another reason. The three above are kinds
+  of `GrouperError`, so catching it catches them all.
+- `requests.HTTPError`: Grouper answered with any other HTTP error, such as when your entity lacks a privilege.
+- Other `requests` exceptions, such as `Timeout` and `ConnectionError`: there was no answer. These and
+  `HTTPError` are kinds of `requests.RequestException`.
+
+If adding or removing several people raises an error other than `GroupNotFoundError` or `OutOfScopeError`,
+some of them may have been changed. It is safe to try again.
+
+```python
+from grouper_client import GroupNotFoundError
+
+try:
+    client.add_members_to_group('no_such_group', ['edover02'])
+except GroupNotFoundError as error:
+    print(error)  # Group not found in Grouper: YOUR_BASE:app:APPNAME:no_such_group
+```
+
+### Lower-level methods
+`client.api` has less common lookups:
+- `api.get_groups(page_number=1, page_size=10000, stem=None, details=False, full_names=False)`: Lists the
+  groups at any depth under a stem, one page at a time. Returns a list of names, or of Grouper's own dicts with `details=True`.
+- `api.get_group(group_name)`: Returns Grouper's own dict for a group.
+- `api.get_group_id(group_name)`: Returns the group ID.
+- `api.get_users_by_id(subject_ids)`: Returns a dict of subject ID to username. Raises `UserNotFoundError` if
+  any of the IDs are unknown.
+- `api.get_qualified_groupname(group_name)`: Returns the group's full name.
+
+It also has the requests that the methods above are built on; see `grouper_client/api.py`.
+
+### Things to know
+- Usernames are read from the subject attribute `uid`, so your Grouper has to return it. Without it,
+  `get_group_members` leaves people out, or gives `None` for their username with `details=True`. To use
+  another attribute, change `USERNAME_ATTRIBUTE` in `grouper_client/api.py`.
+- Grouper calls anything that can be in a group, person or not, a *subject*. The subject ID of a nested group
+  is its group ID.
+- To nest a group in another, give `add_members_to_group` its full name, stem included, as if it were a username.
+- The client was written for Grouper 6.4. Other versions may answer differently.
+
+### Upgrading from 0.2 or earlier
+Version 0.3 changes what most methods return:
+- `get_group_members` returns a list of usernames, not a dict of subject ID to username.
+- `get_groups_for_member` returns a list of names, not Grouper's own answer, and leaves out groups outside the
+  stem unless you use `everywhere=True`.
+- `add_members_to_group` and `remove_members_from_group` return the lists described above, not a dict of
+  username to `True` or `False`.
+- A group name with a colon is a full name. Before, the stem was put in front of it too. `create_group`,
+  `delete_group`, `add_members_to_group` and `remove_members_from_group` only work under your stem, unless you give the
+  client another `scope`.
+- `api.get_groups` gives groups in folders under the stem by their full names, not only the last part.
+- A missing group raises `GroupNotFoundError` instead of `requests.HTTPError`. `user_exists` returns `False` for
+  an unknown user.
+- `get_groups`, `get_group`, `get_group_id`, `get_users_by_id` and `get_qualified_groupname` are under
+  `client.api`. `get_group` returns the group itself, and `get_users_by_id` a dict.
+- The `member_username`, `member_usernames` and `member_ids` arguments are now `username`, `usernames` and
+  `subject_ids`.
+- `get_users_by_username`, `extract_username`, `read_username` and `member_outcomes` are gone.
 
 ## Checking it against your Grouper
 The package includes a probe that checks that the client behaves as described here with your Grouper. Set

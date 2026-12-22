@@ -9,7 +9,7 @@ import pytest
 import requests
 
 from grouper_client.abstract_client import RETRIES
-from grouper_client.grouper_client import GrouperClient
+from grouper_client.api import GrouperAPI
 
 
 def response(status, body):
@@ -22,7 +22,7 @@ def response(status, body):
 
 @pytest.fixture
 def client(monkeypatch):
-    grouper = GrouperClient(base_url="https://grouper.example.edu/", entity_id="test", key_path="unused", stem="s")
+    grouper = GrouperAPI(base_url="https://grouper.example.edu/", entity_id="test", key_path="unused", stem="s")
     grouper.renewals = 0
 
     def renew_token(refresh_token="NA"):

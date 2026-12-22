@@ -55,6 +55,8 @@ class WsRestGetGroupsRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
     subjectLookups: list[SubjectLookup]
     subjectAttributeNames: list[str]
+    # Immediate is only the groups they are directly in; Grouper's default is all of them
+    memberFilter: Optional[Literal['Immediate']] = None
 
 
 class GetGroupsForUserRequest(BaseModel):
@@ -70,6 +72,8 @@ class WsRestGetMembersRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, frozen=True)
     includeSubjectDetail: bool
     wsGroupLookups: list[WsGroupLookup]
+    # only members from these sources, such as g:gsa for groups; Grouper's default is all of them
+    sourceIds: Optional[list[str]] = None
     # attributes to return besides Grouper's defaults; the response lists them all in subjectAttributeNames
     subjectAttributeNames: Optional[list[str]] = None
 
