@@ -238,7 +238,7 @@ JSON, and what Grouper answers.
 - The client was last checked against Grouper 6.6.0. Other versions may answer differently.
 
 ### Upgrading from 0.2 or earlier
-Version 0.3 changes what most methods return:
+Version 1.0 changes what most methods return:
 - `get_group_members` returns a list of usernames, not a dict of subject ID to username.
 - `get_groups_for_member` returns a list of names, not Grouper's own answer, and leaves out groups outside the
   stem unless you use `everywhere=True`.
