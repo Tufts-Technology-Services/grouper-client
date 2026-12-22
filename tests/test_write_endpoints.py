@@ -63,6 +63,20 @@ class TestGroupExists:
         assert client.group_exists("no_such_group") is False
 
 
+class TestGetGroupId:
+    def test_it_is_the_groups_uuid(self, grouper_answering):
+        client = grouper_answering({"WsFindGroupsResults": {"groupResults": [GROUP], "resultMetadata": OK}})
+
+        assert client.get_group_id("probe_grp") == GROUP["uuid"]
+
+    @pytest.mark.parametrize("results", [{"resultMetadata": OK}, {"groupResults": [], "resultMetadata": OK}])
+    def test_a_missing_group_raises_an_error_naming_it(self, grouper_answering, results):
+        client = grouper_answering({"WsFindGroupsResults": results})
+
+        with pytest.raises(ValueError, match=f"{STEM}:no_such_group"):
+            client.get_group_id("no_such_group")
+
+
 def test_listing_the_members_of_a_missing_group_raises_the_500(grouper_answering):
     """Grouper answers PROBLEM_GETTING_MEMBERS, GROUP_NOT_FOUND, as a 500."""
     client = grouper_answering(http_error(500))

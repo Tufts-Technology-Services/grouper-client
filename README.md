@@ -144,7 +144,7 @@ Groups
   Grouper's full group dicts with `details=True`.
 - `get_group(group_name)`: Looks up a group. Returns Grouper's `WsFindGroupsResults`; the group is in
   its `groupResults` list, which is left out if there is no such group.
-- `get_group_id(group_name)`: Returns the group ID. Raises `KeyError` if there is no such group.
+- `get_group_id(group_name)`: Returns the group ID. Raises `ValueError` if there is no such group.
 - `group_exists(group_name)`: Returns whether a group exists.
 - `create_group(group_name)`: Creates a group. Returns `True` if it was created or already existed.
 - `delete_group(group_name)`: Deletes a group. Returns `True` if it was deleted or didn't exist.

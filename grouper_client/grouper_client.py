@@ -275,9 +275,12 @@ class GrouperClient(AbstractClient):
         Returns the group ID for the given group name.
         :param group_name: The name of the group to return the ID for.
         :return: The group ID: Grouper's uuid for the group, not its Unix GID or AD SID.
-        :raises KeyError: If the group doesn't exist.
+        :raises ValueError: If the group doesn't exist.
         """
-        return self.get_group(group_name)['groupResults'][0]['uuid']
+        groups = self.get_group(group_name).get('groupResults')
+        if not groups:
+            raise ValueError(f"Group not found in Grouper: {self.get_qualified_groupname(group_name)}")
+        return groups[0]['uuid']
 
     def group_exists(self, group_name):
         """

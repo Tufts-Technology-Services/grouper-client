@@ -119,7 +119,7 @@ def check_missing_group(checks, client, member):
         lambda answer: "groupResults" not in answer,
     )
     checks.expect_error(
-        "get_group_id: an unknown group raises KeyError", lambda: client.get_group_id(NO_SUCH_GROUP), KeyError
+        "get_group_id: an unknown group raises ValueError", lambda: client.get_group_id(NO_SUCH_GROUP), ValueError
     )
     checks.expect_error(
         "is_user_in_group: an unknown group raises HTTPError",
