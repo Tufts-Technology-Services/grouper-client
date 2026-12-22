@@ -3,7 +3,7 @@
 import pytest
 from conftest import STEM, group, groups_found, person, subjects_response
 
-from grouper_client import GrouperClient, GroupNotFoundError, UserNotFoundError
+from grouper_client import GrouperClient, GrouperError, GroupNotFoundError, UserNotFoundError
 
 
 def test_the_client_passes_its_settings_on():
@@ -101,3 +101,24 @@ def test_usernames_come_from_the_uid_attribute(grouper_answering, names, values,
     response["WsGetSubjectsResults"]["subjectAttributeNames"] = names
 
     assert grouper_answering(response).api.get_users_by_id(["id-1"]) == {"id-1": expected}
+
+
+CALLS = {
+    "group_exists": ("lab_grp",),
+    "create_group": ("lab_grp",),
+    "delete_group": ("lab_grp",),
+    "get_group_members": ("lab_grp",),
+    "get_nested_groups": ("lab_grp",),
+    "is_user_in_group": ("lab_grp", "edover02"),
+    "add_members_to_group": ("lab_grp", ["edover02"]),
+    "remove_members_from_group": ("lab_grp", ["edover02"]),
+    "user_exists": ("edover02",),
+    "get_groups_for_member": ("edover02",),
+}
+
+
+@pytest.mark.parametrize("method, args", CALLS.items())
+@pytest.mark.parametrize("answer", [{"message": "try later"}, ["try later"], None])
+def test_an_answer_that_is_not_groupers_raises_with_the_answer_in_it(grouper_answering, method, args, answer):
+    with pytest.raises(GrouperError, match="try later" if answer else "None"):
+        getattr(grouper_answering(answer), method)(*args)

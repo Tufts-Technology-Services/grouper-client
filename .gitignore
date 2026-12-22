@@ -3,6 +3,7 @@ grouper_client/utils.py
 *.pem
 *.crt
 *.key
+grouper-key.txt
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]

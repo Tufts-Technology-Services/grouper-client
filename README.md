@@ -29,10 +29,16 @@ In short:
    Grouper may limit who can manage keys.
 2. Open its **WS JWT key** page and choose **Create and download key**. You can limit the networks the key
    works from and set an expiration date.
-3. Copy the **Private key** into a file, here `grouper-key.txt`. Grouper shows it only once.
-4. Convert the file. Grouper shows the key as bare text, which the client can't read as it is:
+3. Make a file that only you can read:
    ```bash
    umask 077
+   touch grouper-key.txt
+   ```
+   Paste the **Private key** into it with a text editor. Grouper shows the key only once. Don't paste it into the
+   terminal, which can cut off long lines.
+4. Convert the file, in the same shell so that the new file is private too. Grouper shows the key as bare text,
+   which the client can't read as it is:
+   ```bash
    tr -d '[:space:]' < grouper-key.txt | openssl base64 -d -A | openssl pkey -inform DER -out grouper.key
    ```
    Set `GROUPER_KEY_PATH` to the path of `grouper.key`, and delete `grouper-key.txt`.

@@ -205,12 +205,13 @@ class GrouperAPI(AbstractClient):
         request = WsRestGetSubjectsRequest(
             includeSubjectDetail=False, wsSubjectLookups=lookups, subjectAttributeNames=[USERNAME_ATTRIBUTE]
         )
-        answer = self._post("subjects", GetUsersRequest(WsRestGetSubjectsRequest=request))["WsGetSubjectsResults"]
-        failed = [subject for subject in answer["wsSubjects"] if subject["resultCode"] != "SUCCESS"]
+        answer = self._post("subjects", GetUsersRequest(WsRestGetSubjectsRequest=request))
+        subjects = read_part(answer, "WsGetSubjectsResults", "wsSubjects")
+        failed = [subject for subject in subjects if subject["resultCode"] != "SUCCESS"]
         raise_unless_unknown({looked_up(subject): subject["resultCode"] for subject in failed})
         if failed:
             raise UserNotFoundError(looked_up(subject) for subject in failed)
-        return read_subjects(answer, answer["wsSubjects"])
+        return read_subjects(answer["WsGetSubjectsResults"], subjects)
 
     def find_members(self, group_name):
         """
@@ -226,9 +227,9 @@ class GrouperAPI(AbstractClient):
             subjectAttributeNames=[USERNAME_ATTRIBUTE],
         )
         with self._raising_if_missing(group_name):
-            answer = self._post("groups", GetGroupMembersRequest(WsRestGetMembersRequest=request))["WsGetMembersResults"]
-        results = answer["results"]
-        return read_subjects(answer, results[0].get("wsSubjects", []) if results else [])
+            answer = self._post("groups", GetGroupMembersRequest(WsRestGetMembersRequest=request))
+        results = read_part(answer, "WsGetMembersResults", "results")
+        return read_subjects(answer["WsGetMembersResults"], results[0].get("wsSubjects", []) if results else [])
 
     def find_nested_groups(self, group_name):
         """
@@ -245,10 +246,14 @@ class GrouperAPI(AbstractClient):
             subjectAttributeNames=["name"],
         )
         with self._raising_if_missing(group_name):
-            answer = self._post("groups", GetGroupMembersRequest(WsRestGetMembersRequest=request))["WsGetMembersResults"]
-        results = answer["results"]
+            answer = self._post("groups", GetGroupMembersRequest(WsRestGetMembersRequest=request))
+        results = read_part(answer, "WsGetMembersResults", "results")
         subjects = results[0].get("wsSubjects", []) if results else []
-        names = [read_attribute(answer, subject, "name") for subject in subjects if subject["resultCode"] == "SUCCESS"]
+        names = [
+            read_attribute(answer["WsGetMembersResults"], subject, "name")
+            for subject in subjects
+            if subject["resultCode"] == "SUCCESS"
+        ]
         return [name for name in names if name]
 
     def find_groups_for_user(self, username, direct=False):
@@ -269,7 +274,7 @@ class GrouperAPI(AbstractClient):
             if any(is_unknown_user(result) for result in results_in(error.response)):
                 raise UserNotFoundError([username]) from error
             raise
-        results = answer["WsGetGroupsResults"]["results"]
+        results = read_part(answer, "WsGetGroupsResults", "results")
         return results[0].get("wsGroups", []) if results else []
 
     def has_member(self, group_name, username):
@@ -281,7 +286,7 @@ class GrouperAPI(AbstractClient):
         endpoint = f"groups/{quote(self.get_qualified_groupname(group_name), safe='')}/members"
         with self._raising_if_missing(group_name):
             answer = self._post(endpoint, HasMemberRequest(WsRestHasMemberRequest=request))
-        results = answer["WsHasMemberResults"]["results"]
+        results = read_part(answer, "WsHasMemberResults", "results")
         if not results:
             raise GrouperError(f"Grouper didn't say whether {username} is in {group_name}: {answer}")
         return result_code(results[0]) == "IS_MEMBER"
@@ -301,7 +306,7 @@ class GrouperAPI(AbstractClient):
             "wsGroup": {"extension": full_name.split(":")[-1], "name": full_name},
         }
         request = SaveGroupRequest(WsRestGroupSaveRequest=WsRestGroupSaveRequest(wsGroupToSaves=[to_save]))
-        return all_succeeded(self._post("groups", request)["WsGroupSaveResults"]["results"])
+        return all_succeeded(read_part(self._post("groups", request), "WsGroupSaveResults", "results"))
 
     def delete_group(self, group_name):
         """
@@ -312,7 +317,7 @@ class GrouperAPI(AbstractClient):
         self.check_scope(group_name)
         request = WsRestGroupDeleteRequest(wsGroupLookups=[self._group_lookup(group_name)])
         answer = self._post("groups", DeleteGroupRequest(WsRestGroupDeleteRequest=request))
-        return all_succeeded(answer["WsGroupDeleteResults"]["results"])
+        return all_succeeded(read_part(answer, "WsGroupDeleteResults", "results"))
 
     def add_members(self, group_name, usernames):
         """
@@ -338,7 +343,7 @@ class GrouperAPI(AbstractClient):
             if failed and all(is_unknown_user(result) for result in failed):
                 return results
             raise
-        return answer["WsAddMemberResults"]["results"]
+        return read_part(answer, "WsAddMemberResults", "results")
 
     def delete_members(self, group_name, usernames):
         """
@@ -356,7 +361,7 @@ class GrouperAPI(AbstractClient):
         with self._raising_if_missing(group_name):
             body = RemoveMembersRequest(WsRestDeleteMemberRequest=request).model_dump(exclude_unset=True)
             answer = self._send_delete_request("groups", body)
-        return answer["WsDeleteMemberResults"]["results"]
+        return read_part(answer, "WsDeleteMemberResults", "results")
 
     # Helpers
 
@@ -366,7 +371,7 @@ class GrouperAPI(AbstractClient):
     def _find_groups(self, request):
         answer = self._post("groups", FindGroupsRequest(WsRestFindGroupsRequest=request))
         # Grouper leaves groupResults out when it finds no groups
-        return answer["WsFindGroupsResults"].get("groupResults", [])
+        return read_part(answer, "WsFindGroupsResults").get("groupResults", [])
 
     def _group_lookup(self, group_name):
         return {"groupName": self.get_qualified_groupname(group_name)}
@@ -402,6 +407,21 @@ def as_list(names):
 
 
 # Reading Grouper's answers
+
+
+def read_part(answer, *keys):
+    """
+    :param answer: The JSON of a successful response.
+    :param keys: The keys that lead to the part wanted, outermost first.
+    :return: That part of the answer.
+    :raises GrouperError: If the answer doesn't have it, as when it comes from a proxy and not Grouper.
+    """
+    part = answer
+    for key in keys:
+        if not isinstance(part, dict) or key not in part:
+            raise GrouperError(f"Unexpected answer from Grouper, without {'.'.join(keys)}: {str(answer)[:1000]}")
+        part = part[key]
+    return part
 
 
 def overall_result(response):
