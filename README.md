@@ -121,5 +121,19 @@ Helpers for reading Grouper's responses (static methods)
 - `member_outcomes(results)`: Turns the results of adding or removing members into a dict of username to
   `True` or `False`.
 
+## Checking it against your Grouper
+The package includes a probe that checks that the client behaves as described here with your Grouper. Set
+the environment variables above first. It is read-only unless you give it `--write`:
+```bash
+python -m grouper_client.probe --member jdoe01 --group lab_grp
+```
+- `--member` is the username of a real person to look up. They needn't be in the group.
+- `--group` is an existing group with people in it. It is only read, never changed. Leave it out to skip
+  the checks that need one.
+
+With `--write NEW_GROUP` it also creates two throwaway groups, `NEW_GROUP` and `NEW_GROUP_nested`, adds and
+removes the `--member` person, and deletes both groups. It stops if either already exists. See the top of
+`grouper_client/probe.py` for details.
+
 ## License
 MIT. See [LICENSE](LICENSE).
