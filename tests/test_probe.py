@@ -4,7 +4,7 @@ as documented, and above all that it changes nothing but the throwaway groups it
 """
 
 import pytest
-from conftest import STEM, http_error
+from conftest import NO_SUCH_GROUP_HAS_MEMBER, NO_SUCH_GROUP_MEMBERS, STEM, http_error
 
 from grouper_client import probe
 from grouper_client.grouper_client import GrouperClient
@@ -44,9 +44,9 @@ class InMemoryGrouper(GrouperClient):
             raise http_error(500)
         return getattr(self, kind)(endpoint, request)
 
-    def existing(self, name, status=404):
+    def existing(self, name, status=404, body=None):
         if name not in self.groups:
-            raise http_error(status)
+            raise http_error(status, body)
         return name
 
     def WsRestFindGroupsRequest(self, endpoint, request):
@@ -62,12 +62,12 @@ class InMemoryGrouper(GrouperClient):
         return {"WsFindGroupsResults": results}
 
     def WsRestGetMembersRequest(self, endpoint, request):
-        name = self.existing(request["wsGroupLookups"][0]["groupName"], 500)
+        name = self.existing(request["wsGroupLookups"][0]["groupName"], 500, NO_SUCH_GROUP_MEMBERS)
         subjects = [self.subject(member) for member in sorted(self.everyone_in(name))]
         return {"WsGetMembersResults": {"subjectAttributeNames": ["uid"], "results": [{"wsSubjects": subjects}]}}
 
     def WsRestHasMemberRequest(self, endpoint, request):
-        name = self.existing(endpoint.split("/")[1].replace("%3A", ":"))
+        name = self.existing(endpoint.split("/")[1].replace("%3A", ":"), 404, NO_SUCH_GROUP_HAS_MEMBER)
         is_member = request["subjectLookups"][0]["subjectIdentifier"] in self.everyone_in(name)
         code = "IS_MEMBER" if is_member else "IS_NOT_MEMBER"
         return {"WsHasMemberResults": {"results": [{"resultMetadata": {"resultCode": code, "success": "T"}}]}}

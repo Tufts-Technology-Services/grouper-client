@@ -31,7 +31,7 @@ import sys
 
 import requests
 
-from grouper_client.grouper_client import GrouperClient
+from grouper_client.grouper_client import GrouperClient, GroupNotFoundError
 
 NO_SUCH_GROUP = "zz_grouper_probe_no_such_group"
 NO_SUCH_PERSON = "zzprobe99"
@@ -119,17 +119,19 @@ def check_missing_group(checks, client, member):
         lambda answer: "groupResults" not in answer,
     )
     checks.expect_error(
-        "get_group_id: an unknown group raises ValueError", lambda: client.get_group_id(NO_SUCH_GROUP), ValueError
+        "get_group_id: an unknown group raises GroupNotFoundError",
+        lambda: client.get_group_id(NO_SUCH_GROUP),
+        GroupNotFoundError,
     )
     checks.expect_error(
-        "is_user_in_group: an unknown group raises HTTPError",
+        "is_user_in_group: an unknown group raises GroupNotFoundError",
         lambda: client.is_user_in_group(NO_SUCH_GROUP, member),
-        requests.HTTPError,
+        GroupNotFoundError,
     )
     checks.expect_error(
-        "get_group_members: an unknown group raises HTTPError",
+        "get_group_members: an unknown group raises GroupNotFoundError",
         lambda: client.get_group_members(NO_SUCH_GROUP),
-        requests.HTTPError,
+        GroupNotFoundError,
     )
 
 

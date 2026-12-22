@@ -6,7 +6,9 @@ The people, ids and group names are made up; the shapes, result codes and HTTP s
 
 import pytest
 import requests
-from conftest import STEM, http_error
+from conftest import NO_SUCH_GROUP_HAS_MEMBER, STEM, http_error
+
+from grouper_client import GroupNotFoundError
 
 GROUP = {
     "extension": "lab_grp",
@@ -84,12 +86,17 @@ class TestIsUserInGroup:
         assert endpoint == "groups/test%3Astem%3Alab_grp/members"
         assert payload == {"WsRestHasMemberRequest": {"subjectLookups": [{"subjectIdentifier": "kpark12"}]}}
 
-    def test_an_unknown_group_raises_the_404(self, grouper_answering):
-        """Callers turn this into False: user-management catches IOError, account_signup everything."""
+    def test_an_unknown_group_raises_an_error_naming_it(self, grouper_answering):
+        client = grouper_answering(http_error(404, NO_SUCH_GROUP_HAS_MEMBER))
+
+        with pytest.raises(GroupNotFoundError, match=f"{STEM}:no_such_group"):
+            client.is_user_in_group("no_such_group", "kpark12")
+
+    def test_a_404_from_a_wrong_url_is_not_taken_for_a_missing_group(self, grouper_answering):
         client = grouper_answering(http_error(404))
 
         with pytest.raises(requests.HTTPError):
-            client.is_user_in_group("no_such_group", "kpark12")
+            client.is_user_in_group("lab_grp", "kpark12")
 
 
 class TestGetUsersByUsername:

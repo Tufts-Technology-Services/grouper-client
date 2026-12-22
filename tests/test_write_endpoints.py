@@ -12,7 +12,9 @@ that doesn't exist is an HTTP 404; adding someone who doesn't exist answers with
 
 import pytest
 import requests
-from conftest import STEM, http_error
+from conftest import NO_SUCH_GROUP_MEMBERS, STEM, http_error
+
+from grouper_client import GroupNotFoundError
 
 OK = {"resultCode": "SUCCESS", "success": "T"}
 GROUP = {
@@ -73,16 +75,35 @@ class TestGetGroupId:
     def test_a_missing_group_raises_an_error_naming_it(self, grouper_answering, results):
         client = grouper_answering({"WsFindGroupsResults": results})
 
-        with pytest.raises(ValueError, match=f"{STEM}:no_such_group"):
+        with pytest.raises(GroupNotFoundError, match=f"{STEM}:no_such_group"):
             client.get_group_id("no_such_group")
 
 
-def test_listing_the_members_of_a_missing_group_raises_the_500(grouper_answering):
-    """Grouper answers PROBLEM_GETTING_MEMBERS, GROUP_NOT_FOUND, as a 500."""
-    client = grouper_answering(http_error(500))
+class TestMembersOfAMissingGroup:
+    def test_raises_an_error_naming_the_group(self, grouper_answering):
+        client = grouper_answering(http_error(500, NO_SUCH_GROUP_MEMBERS))
 
-    with pytest.raises(requests.HTTPError):
-        client.get_group_members("no_such_group")
+        with pytest.raises(GroupNotFoundError, match=f"{STEM}:no_such_group"):
+            client.get_group_members("no_such_group")
+
+    def test_the_error_is_a_value_error_and_not_an_http_error(self):
+        assert issubclass(GroupNotFoundError, ValueError)
+        assert not issubclass(GroupNotFoundError, requests.RequestException)
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            None,
+            [],
+            {"WsGetMembersResults": {"resultMetadata": {"resultCode": "EXCEPTION", "success": "F"}}},
+            {"WsGetMembersResults": {"results": [{"resultMetadata": {"resultCode": "EXCEPTION"}}]}},
+        ],
+    )
+    def test_any_other_500_is_not_taken_for_a_missing_group(self, grouper_answering, body):
+        client = grouper_answering(http_error(500, body))
+
+        with pytest.raises(requests.HTTPError):
+            client.get_group_members("lab_grp")
 
 
 class TestCreateGroup:

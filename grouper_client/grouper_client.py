@@ -36,6 +36,7 @@ from urllib.parse import quote
 import datetime
 import jwt
 import logging
+import requests
 from grouper_client.abstract_client import AbstractClient
 from grouper_client.models import (
     FindGroupsRequest,
@@ -69,6 +70,10 @@ logger = logging.getLogger('grouper_client')
 
 # the subject attribute holding the username; asked for by name, since Grouper's defaults leave it out
 USERNAME_ATTRIBUTE = 'uid'
+
+
+class GroupNotFoundError(ValueError):
+    """A group that doesn't exist in Grouper."""
 
 
 class GrouperClient(AbstractClient):
@@ -204,7 +209,7 @@ class GrouperClient(AbstractClient):
         :param group_name: The name of the group to return members from.
         :return: A dict of subject ID to username, or to None for a member without a username, such
             as another group. Members Grouper can't resolve are left out.
-        :raises requests.HTTPError: If the group doesn't exist.
+        :raises GroupNotFoundError: If the group doesn't exist.
         """
         payload = GetGroupMembersRequest(
             WsRestGetMembersRequest=WsRestGetMembersRequest(
@@ -212,8 +217,39 @@ class GrouperClient(AbstractClient):
                 wsGroupLookups=[{"groupName": self.get_qualified_groupname(group_name)}],
                 subjectAttributeNames=[USERNAME_ATTRIBUTE],
         ))
-        resp = self._send_post_request("groups", payload.model_dump(exclude_unset=True))
+        try:
+            resp = self._send_post_request("groups", payload.model_dump(exclude_unset=True))
+        except requests.HTTPError as error:
+            self.__raise_if_group_not_found(error, group_name)
+            raise
         return self.__handle_get_group_members_response(resp)
+
+    def __raise_if_group_not_found(self, error, group_name):
+        """
+        Raises GroupNotFoundError if an error from Grouper means that the group doesn't exist.
+
+        Grouper's status alone doesn't say so: it can be a 500, as for its own failures, or a 404, as for
+        a wrong URL. The result codes in its answer do.
+        :param error: The HTTPError.
+        :param group_name: The name of the group asked for.
+        """
+        try:
+            answer = error.response.json()
+        except (AttributeError, ValueError):
+            return
+        for results in answer.values() if isinstance(answer, dict) else []:
+            if not isinstance(results, dict):
+                continue
+            for result in [results, *(results.get('results') or [])]:
+                if (result.get('resultMetadata') or {}).get('resultCode') == 'GROUP_NOT_FOUND':
+                    raise self.__group_not_found(group_name) from error
+
+    def __group_not_found(self, group_name):
+        """
+        :param group_name: The name of the group that doesn't exist.
+        :return: The GroupNotFoundError to raise for it.
+        """
+        return GroupNotFoundError(f"Group not found in Grouper: {self.get_qualified_groupname(group_name)}")
  
     def __handle_get_group_members_response(self, response):
         """
@@ -237,7 +273,7 @@ class GrouperClient(AbstractClient):
         :param group_name: The name of the group to check.
         :param username: The username of the user.
         :return: True if the user is in the group, False if not or if there is no such user.
-        :raises requests.HTTPError: If the group doesn't exist.
+        :raises GroupNotFoundError: If the group doesn't exist.
         :raises ValueError: If Grouper's response has no result.
         """
         payload = HasMemberRequest(
@@ -245,7 +281,11 @@ class GrouperClient(AbstractClient):
                 subjectLookups=[{"subjectIdentifier": username}]
             )
         )
-        resp = self._send_post_request(f"groups/{quote(self.get_qualified_groupname(group_name))}/members", payload.model_dump(exclude_unset=True))
+        try:
+            resp = self._send_post_request(f"groups/{quote(self.get_qualified_groupname(group_name))}/members", payload.model_dump(exclude_unset=True))
+        except requests.HTTPError as error:
+            self.__raise_if_group_not_found(error, group_name)
+            raise
         logger.debug("Response from has member request: %s", resp)
         results = resp['WsHasMemberResults']['results']
         if len(results) == 0:
@@ -275,11 +315,11 @@ class GrouperClient(AbstractClient):
         Returns the group ID for the given group name.
         :param group_name: The name of the group to return the ID for.
         :return: The group ID: Grouper's uuid for the group, not its Unix GID or AD SID.
-        :raises ValueError: If the group doesn't exist.
+        :raises GroupNotFoundError: If the group doesn't exist.
         """
         groups = self.get_group(group_name).get('groupResults')
         if not groups:
-            raise ValueError(f"Group not found in Grouper: {self.get_qualified_groupname(group_name)}")
+            raise self.__group_not_found(group_name)
         return groups[0]['uuid']
 
     def group_exists(self, group_name):

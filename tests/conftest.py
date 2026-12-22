@@ -1,3 +1,5 @@
+import json
+
 import pytest
 import requests
 
@@ -33,10 +35,23 @@ class RecordingClient(GrouperClient):
         return self._answer("DELETE", endpoint, body)
 
 
-def http_error(status):
-    """The HTTPError the transport raises for a response with this status."""
+# what Grouper sends, with a 500, when asked for the members of a group that doesn't exist
+NO_SUCH_GROUP_MEMBERS = {
+    "WsGetMembersResults": {
+        "results": [{"resultMetadata": {"resultCode": "GROUP_NOT_FOUND", "success": "F"}}],
+        "resultMetadata": {"resultCode": "PROBLEM_GETTING_MEMBERS", "success": "F"},
+    }
+}
+
+# and, with a 404, when asked whether someone is in a group that doesn't exist
+NO_SUCH_GROUP_HAS_MEMBER = {"WsHasMemberResults": {"resultMetadata": {"resultCode": "GROUP_NOT_FOUND", "success": "F"}}}
+
+
+def http_error(status, body=None):
+    """The HTTPError the transport raises for a response with this status, and this body as JSON if given."""
     response = requests.Response()
     response.status_code = status
+    response._content = b"" if body is None else json.dumps(body).encode()
     return requests.HTTPError(f"{status} Client Error", response=response)
 
 

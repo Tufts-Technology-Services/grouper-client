@@ -134,7 +134,8 @@ Some that are easy to mix up:
   exceptions, such as `Timeout` and `ConnectionError`, when they can't get an answer. All of them are
   kinds of `requests.RequestException`.
 - A group or user that doesn't exist isn't always an error. Depending on the method, you get an
-  `HTTPError`, another exception, or an ordinary result such as `False`. The list below says which.
+  `HTTPError`, a `ValueError`, or an ordinary result such as `False`. The list below says which.
+- `GroupNotFoundError` is a kind of `ValueError`. Import it with `from grouper_client import GroupNotFoundError`.
 - The tests' canned responses are based on Grouper 6.4. Other versions may answer differently.
 
 ### Methods:
@@ -144,7 +145,7 @@ Groups
   Grouper's full group dicts with `details=True`.
 - `get_group(group_name)`: Looks up a group. Returns Grouper's `WsFindGroupsResults`; the group is in
   its `groupResults` list, which is left out if there is no such group.
-- `get_group_id(group_name)`: Returns the group ID. Raises `ValueError` if there is no such group.
+- `get_group_id(group_name)`: Returns the group ID. An unknown group raises `GroupNotFoundError`.
 - `group_exists(group_name)`: Returns whether a group exists.
 - `create_group(group_name)`: Creates a group. Returns `True` if it was created or already existed.
 - `delete_group(group_name)`: Deletes a group. Returns `True` if it was deleted or didn't exist.
@@ -152,9 +153,10 @@ Groups
 
 Members
 - `get_group_members(group_name)`: Returns a dict of subject ID to username, including people who are
-  members through another group. An unknown group raises `HTTPError`.
+  members through another group. An unknown group raises `GroupNotFoundError`.
 - `is_user_in_group(group_name, username)`: Returns whether a user is a member, directly or through
-  another group. An unknown user gives `False`; an unknown group raises `HTTPError`.
+  another group. An unknown user gives `False`; an unknown group raises
+  `GroupNotFoundError`.
 - `add_members_to_group(group_name, usernames)`: Adds members, keeping the existing ones. Returns
   a dict of username to `True` or `False`. An unknown group raises `HTTPError`. So does any unknown username,
   but **the others are still added**. To know who was added, add people one at a time or check
