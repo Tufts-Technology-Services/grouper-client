@@ -15,11 +15,11 @@ from grouper_client.api import (
     GROUPER_HPC_STEM,
     GROUPER_KEY_PATH,
     GrouperAPI,
-    all_succeeded,
-    as_list,
-    is_unknown_user,
+    how_adding_ended,
+    how_removal_ended,
+    is_under,
     looked_up,
-    result_code,
+    other_failures,
 )
 from grouper_client.errors import GrouperError, GroupNotFoundError, UserNotFoundError
 
@@ -124,15 +124,8 @@ class GrouperClient:
         :raises GroupNotFoundError: If the group doesn't exist.
         :raises GrouperError, HTTPError: If someone couldn't be added for another reason. Others may have been.
         """
-        outcome = {"in_group": [], "not_found": []}
-        usernames = as_list(usernames)
-        if not self._anyone_to_change(group_name, usernames):
-            return outcome
         results = self.api.add_members(group_name, usernames)
-        raise_other_failures(results)
-        for result in results:
-            outcome["not_found" if is_unknown_user(result) else "in_group"].append(looked_up(result["wsSubject"]))
-        return outcome
+        return sort_people(results, how_adding_ended, ["in_group", "not_found"])
 
     def remove_members_from_group(self, group_name, usernames):
         """
@@ -148,15 +141,8 @@ class GrouperClient:
         :raises GroupNotFoundError: If the group doesn't exist.
         :raises GrouperError, HTTPError: If someone couldn't be removed. Others may have been.
         """
-        outcome = {"not_in_group": [], "in_nested_group": [], "not_found": []}
-        usernames = as_list(usernames)
-        if not self._anyone_to_change(group_name, usernames):
-            return outcome
         results = self.api.delete_members(group_name, usernames)
-        raise_other_failures(results)
-        for result in results:
-            outcome[how_removal_ended(result)].append(looked_up(result["wsSubject"]))
-        return outcome
+        return sort_people(results, how_removal_ended, ["not_in_group", "in_nested_group", "not_found"])
 
     def get_nested_groups(self, group_name, username=None, full_names=False):
         """
@@ -174,17 +160,7 @@ class GrouperClient:
         if username is not None:
             theirs = {group["name"] for group in self.api.find_groups_for_user(username, direct=True)}
             nested = [name for name in nested if name in theirs]
-        return self._as_names(nested, full_names)
-
-    def _anyone_to_change(self, group_name, usernames):
-        """
-        :return: Whether there are any usernames. If not, there is nothing to send, but a missing group is
-            still an error, as is one that is out of scope.
-        """
-        if not usernames:
-            self.api.check_scope(group_name)
-            self.api.get_group(group_name)
-        return bool(usernames)
+        return self.api.name_groups(nested, full_names)
 
     # Users
 
@@ -214,44 +190,27 @@ class GrouperClient:
         found = [
             group
             for group in self.api.find_groups_for_user(username)
-            if everywhere or group["name"].startswith(f"{self.api.stem}:")
+            if everywhere or is_under(group["name"], self.api.stem)
         ]
-        names = self._as_names([group["name"] for group in found], full_names)
+        names = self.api.name_groups([group["name"] for group in found], full_names)
         if not details:
             return names
         return [
             {"name": name, "full_name": group["name"], "group_id": group["uuid"]} for name, group in zip(names, found)
         ]
 
-    def _as_names(self, groups, full_names):
-        """
-        :param groups: A list of groups' full names.
-        :return: The names to give for them.
-        """
-        return groups if full_names else [self.api.shorten_groupname(name) for name in groups]
 
-
-def how_removal_ended(result):
-    """
-    :param result: Grouper's result for removing one person, once raise_other_failures has passed it.
-    :return: The key in remove_members_from_group's answer that they belong under.
-    """
-    # Grouper counts an unknown user as removed. Only the lack of an identifierLookup tells.
-    if is_unknown_user(result) or not result["wsSubject"].get("identifierLookup"):
-        return "not_found"
-    # Grouper calls membership through another group "effective"
-    return "in_nested_group" if result_code(result).endswith("HAS_EFFECTIVE") else "not_in_group"
-
-
-def raise_other_failures(results):
+def sort_people(results, how_it_ended, endings):
     """
     :param results: Grouper's results for adding or removing people, one each.
+    :param how_it_ended: A function that says which of the endings a result is.
+    :return: A dict of each ending to a list of the usernames it applies to.
     :raises GrouperError: If any failed for another reason than not existing.
     """
-    problems = [
-        f"{looked_up(result.get('wsSubject') or {})} ({result_code(result)})"
-        for result in results
-        if not all_succeeded([result]) and not is_unknown_user(result)
-    ]
+    problems = other_failures(results)
     if problems:
         raise GrouperError(f"Grouper couldn't change: {', '.join(problems)}")
+    people = {ending: [] for ending in endings}
+    for result in results:
+        people[how_it_ended(result)].append(looked_up(result["wsSubject"]))
+    return people

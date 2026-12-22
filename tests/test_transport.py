@@ -3,26 +3,17 @@ The transport's retries: a request refused for an expired token is sent again wi
 one that times out is sent again, up to RETRIES more times. Either way the answer is the retry's.
 """
 
-import json
-
 import pytest
 import requests
+from conftest import SETTINGS, http_response
 
 from grouper_client.abstract_client import RETRIES
 from grouper_client.api import GrouperAPI
 
 
-def response(status, body):
-    answer = requests.Response()
-    answer.status_code = status
-    answer._content = json.dumps(body).encode()
-    answer.url = "https://grouper.example.edu/groups"
-    return answer
-
-
 @pytest.fixture
 def client(monkeypatch):
-    grouper = GrouperAPI(base_url="https://grouper.example.edu/", entity_id="test", key_path="unused", stem="s")
+    grouper = GrouperAPI(**SETTINGS)
     grouper.renewals = 0
 
     def renew_token(refresh_token="NA"):
@@ -62,7 +53,7 @@ def answer_in_turn(monkeypatch):
 
 @pytest.mark.parametrize("status", [401, 403])
 def test_a_request_refused_for_an_expired_token_is_resent_with_a_new_one(client, answer_in_turn, status):
-    sent = answer_in_turn(response(status, {"error": "expired"}), response(200, {"ok": True}))
+    sent = answer_in_turn(http_response(status, {"error": "expired"}), http_response(200, {"ok": True}))
 
     assert client._send_post_request("groups", {"x": 1}) == {"ok": True}
     assert client.renewals == 1
@@ -71,7 +62,7 @@ def test_a_request_refused_for_an_expired_token_is_resent_with_a_new_one(client,
 
 
 def test_a_request_still_refused_after_the_retries_raises(client, answer_in_turn):
-    answer_in_turn(*[response(401, {"error": "expired"})] * (RETRIES + 1))
+    answer_in_turn(*[http_response(401, {"error": "expired"})] * (RETRIES + 1))
 
     with pytest.raises(requests.HTTPError):
         client._send_post_request("groups", {"x": 1})
@@ -79,7 +70,7 @@ def test_a_request_still_refused_after_the_retries_raises(client, answer_in_turn
 
 
 def test_other_http_errors_are_not_retried(client, answer_in_turn):
-    sent = answer_in_turn(response(500, {"error": "boom"}))
+    sent = answer_in_turn(http_response(500, {"error": "boom"}))
 
     with pytest.raises(requests.HTTPError):
         client._send_post_request("groups", {"x": 1})
@@ -87,7 +78,7 @@ def test_other_http_errors_are_not_retried(client, answer_in_turn):
 
 
 def test_a_request_that_times_out_is_retried(client, answer_in_turn):
-    sent = answer_in_turn(requests.Timeout("read timed out"), response(200, {"ok": True}))
+    sent = answer_in_turn(requests.Timeout("read timed out"), http_response(200, {"ok": True}))
 
     assert client._send_post_request("groups", {"x": 1}) == {"ok": True}
     assert len(sent) == 2
@@ -102,7 +93,7 @@ def test_a_request_that_keeps_timing_out_raises(client, answer_in_turn):
 
 
 def test_a_get_is_retried_the_same_way(client, answer_in_turn):
-    sent = answer_in_turn(response(401, {"error": "expired"}), response(200, {"ok": True}))
+    sent = answer_in_turn(http_response(401, {"error": "expired"}), http_response(200, {"ok": True}))
 
     assert client._send_get_request("groups", {"q": "x"}) == {"ok": True}
     assert [request["method"] for request in sent] == ["GET", "GET"]
@@ -110,14 +101,14 @@ def test_a_get_is_retried_the_same_way(client, answer_in_turn):
 
 
 def test_a_delete_without_a_body_is_retried_the_same_way(client, answer_in_turn):
-    sent = answer_in_turn(requests.Timeout("read timed out"), response(200, {}))
+    sent = answer_in_turn(requests.Timeout("read timed out"), http_response(200, {}))
 
     assert client._send_delete_request("groups/x") == {"status": 200}
     assert [request["method"] for request in sent] == ["DELETE", "DELETE"]
 
 
 def test_a_put_is_sent_as_a_put(client, answer_in_turn):
-    sent = answer_in_turn(response(200, {}))
+    sent = answer_in_turn(http_response(200, {}))
 
     client._send_put_request("groups", {"x": 1})
 

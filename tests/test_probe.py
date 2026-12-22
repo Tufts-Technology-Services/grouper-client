@@ -3,9 +3,12 @@ grouper_client.probe, against a small in-memory Grouper: that its checks pass wh
 as documented, and above all that it changes nothing but the throwaway groups it made itself.
 """
 
+from urllib.parse import unquote
+
 import pytest
 from conftest import (
     OK,
+    SETTINGS,
     STEM,
     added,
     client_using,
@@ -36,7 +39,7 @@ class InMemoryGrouper(GrouperAPI):
     """Answers as Grouper 6.4 does, holding groups as a dict of full name to direct members."""
 
     def __init__(self, **groups):
-        super().__init__(base_url="https://grouper.example.edu/", entity_id="test", key_path="unused", stem=STEM)
+        super().__init__(**SETTINGS)
         self.groups = {f"{STEM}:{name}": list(members) for name, members in groups.items()}
         self.changed = set()
         self.fail_on = None
@@ -83,7 +86,7 @@ class InMemoryGrouper(GrouperAPI):
         return members_response(*[self.subject(member) for member in sorted(self.everyone_in(name))])
 
     def WsRestHasMemberRequest(self, endpoint, request):
-        name = self.existing(endpoint.split("/")[1].replace("%3A", ":"), "WsHasMemberResults")
+        name = self.existing(unquote(endpoint.split("/")[1]), "WsHasMemberResults")
         is_member = request["subjectLookups"][0]["subjectIdentifier"] in self.everyone_in(name)
         code = "IS_MEMBER" if is_member else "IS_NOT_MEMBER"
         return {"WsHasMemberResults": {"results": [{"resultMetadata": {"resultCode": code, "success": "T"}}]}}

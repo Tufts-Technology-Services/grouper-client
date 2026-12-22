@@ -90,7 +90,7 @@ def ignoring_case(expected):
 def check_users(checks, client, member):
     checks.expect("user_exists: a real user", lambda: client.user_exists(member), True)
     checks.expect("user_exists: an unknown user is False", lambda: client.user_exists(NO_SUCH_PERSON), False)
-    checks.expect(
+    under_stem = checks.expect(
         "get_groups_for_member: a list of names",
         lambda: client.get_groups_for_member(member),
         lambda names: isinstance(names, list) and all(isinstance(name, str) for name in names),
@@ -103,7 +103,7 @@ def check_users(checks, client, member):
     checks.expect(
         "get_groups_for_member: everywhere includes at least those",
         lambda: client.get_groups_for_member(member, everywhere=True),
-        lambda names: set(client.get_groups_for_member(member)) <= set(names),
+        lambda names: set(under_stem or []) <= set(names),
     )
     checks.expect_error(
         "get_groups_for_member: an unknown user raises UserNotFoundError",

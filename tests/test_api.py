@@ -43,6 +43,13 @@ class TestGetGroups:
     def test_details_are_groupers_own(self, grouper_answering):
         assert grouper_answering(groups_found(group())).api.get_groups(details=True) == [group()]
 
+    @pytest.mark.parametrize("details, sent", [(True, "T"), (False, "F")])
+    def test_grouper_is_asked_for_details_only_if_wanted(self, grouper_answering, details, sent):
+        client = grouper_answering(groups_found(group()))
+
+        client.api.get_groups(details=details)
+        assert client.api.sent[0][2]["WsRestFindGroupsRequest"]["includeGroupDetail"] == sent
+
     @pytest.mark.parametrize("details", [True, False])
     def test_no_groups_is_an_empty_list(self, grouper_answering, details):
         assert grouper_answering(groups_found()).api.get_groups(details=details) == []

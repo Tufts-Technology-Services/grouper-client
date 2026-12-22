@@ -7,6 +7,8 @@ from grouper_client import GrouperClient
 from grouper_client.api import GrouperAPI
 
 STEM = "test:stem"
+# where the clients under test think Grouper is; nothing is sent there
+SETTINGS = {"base_url": "https://grouper.example.edu/", "entity_id": "test", "key_path": "unused", "stem": STEM}
 OK = {"resultCode": "SUCCESS", "success": "T"}
 
 
@@ -19,7 +21,7 @@ class RecordingAPI(GrouperAPI):
     """
 
     def __init__(self, *answers):
-        super().__init__(base_url="https://grouper.example.edu/", entity_id="test", key_path="unused", stem=STEM)
+        super().__init__(**SETTINGS)
         self.answers = list(answers)
         self.sent = []
 
@@ -39,7 +41,7 @@ class RecordingAPI(GrouperAPI):
 
 def client_using(api):
     """A GrouperClient that sends its requests through this API."""
-    client = GrouperClient(base_url="https://grouper.example.edu/", entity_id="test", key_path="unused", stem=STEM)
+    client = GrouperClient(**SETTINGS)
     client.api = api
     return client
 
@@ -149,7 +151,12 @@ def no_such_group(results_key):
 
 def http_error(status, body=None):
     """The HTTPError the transport raises for a response with this status, and this body as JSON if given."""
+    return requests.HTTPError(f"{status} Client Error", response=http_response(status, body))
+
+
+def http_response(status, body=None):
+    """The Response that requests gives for this status, and this body as JSON if given."""
     response = requests.Response()
     response.status_code = status
     response._content = b"" if body is None else json.dumps(body).encode()
-    return requests.HTTPError(f"{status} Client Error", response=response)
+    return response
