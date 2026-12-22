@@ -91,19 +91,40 @@ def test_the_uid_is_found_among_other_attributes():
     assert RecordingClient(response).get_group_members("lab_grp") == {"1": "kpark12"}
 
 
-@pytest.mark.parametrize("lookup", ["get_users_by_id", "get_users_by_username"])
-def test_user_lookups_are_read_from_the_uid(lookup):
-    response = {
-        "WsGetSubjectsResults": {
-            "subjectAttributeNames": ["uid"],
-            "wsSubjects": [subject("9A1F0C3E5B7D4E2A8C6B0D1E3F5A7C9B", ["kpark12"], "Kim(Jiwoo) Park")],
-        }
-    }
-    client = RecordingClient(response)
+KPARK_ID = "9A1F0C3E5B7D4E2A8C6B0D1E3F5A7C9B"
+EDOVER_ID = "1B3D5F7A9C2E4A6C8E0B2D4F6A8C0E2D"
 
-    users = getattr(client, lookup)(["kpark12"])
 
+def subjects_response(*subjects):
+    return {"WsGetSubjectsResults": {"subjectAttributeNames": ["uid"], "wsSubjects": list(subjects)}}
+
+
+def assert_asks_for_the_uid_alone(client):
     request = client.sent["WsRestGetSubjectsRequest"]
     assert request["subjectAttributeNames"] == ["uid"]
     assert request["includeSubjectDetail"] == "F"
-    assert list(users) == ["kpark12"]
+
+
+def test_users_looked_up_by_username_are_read_from_the_uid():
+    client = RecordingClient(subjects_response(subject(KPARK_ID, ["kpark12"], "Kim(Jiwoo) Park")))
+
+    assert client.get_users_by_username(["kpark12"]) == ["kpark12"]
+    assert_asks_for_the_uid_alone(client)
+
+
+def test_users_looked_up_by_id_are_matched_to_their_ids():
+    # answered in another order than asked, which must not mix them up
+    client = RecordingClient(
+        subjects_response(subject(EDOVER_ID, ["edover02"], "Eileen Dover"), subject(KPARK_ID, ["kpark12"], "Kim(Jiwoo) Park"))
+    )
+
+    assert client.get_users_by_id(subject_ids=[KPARK_ID, EDOVER_ID]) == {KPARK_ID: "kpark12", EDOVER_ID: "edover02"}
+    assert_asks_for_the_uid_alone(client)
+    assert client.sent["WsRestGetSubjectsRequest"]["wsSubjectLookups"] == [{"subjectId": KPARK_ID}, {"subjectId": EDOVER_ID}]
+
+
+def test_an_id_grouper_does_not_know_raises():
+    client = RecordingClient(subjects_response({"id": "no-such-id", "resultCode": "SUBJECT_NOT_FOUND", "success": "F"}))
+
+    with pytest.raises(ValueError, match="Not all members were found"):
+        client.get_users_by_id(["no-such-id"])

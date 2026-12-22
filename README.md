@@ -99,13 +99,28 @@ client.is_user_in_group('lab_grp', 'edover02')                   # True
 client.get_group_members('lab_grp')                              # {'<subject id>': 'edover02', ...}
 ```
 
+### Names and IDs
+Grouper's terms can look like Unix or Active Directory ones but mean something else. This client uses these:
+
+| Term | What it is | Example | Not the same as |
+|---|---|---|---|
+| `username` | A person's login name. At Tufts, their UTLN, as in AD's `sAMAccountName`. Grouper keeps it in an attribute called `uid`. | `edover02` | The numeric Unix UID (`uidNumber`) |
+| `subject_id` | Grouper's fixed identifier for a person. `get_group_members` gives it. | `1B3D5F7A...` | Their username, Unix UID or AD SID, or a Grouper "member ID" |
+| `group_name` | A group's name without the stem | `lab_grp` | The full name, `YOUR_BASE:app:APPNAME:lab_grp` |
+| group ID | Grouper's uuid for a group. `get_group_id` gives it; no method takes it. | `e0d1c2b3...` | The Unix GID (`gidNumber`) or AD SID |
+| stem | The Grouper folder that holds your groups | `YOUR_BASE:app:APPNAME` | An AD organizational unit |
+| entity ID | What identifies your application when it signs in | | A person's or group's ID |
+
+Almost every method takes usernames and group names. Only `get_users_by_id` takes subject IDs.
+
 ### Things to know
 - Give group names without the stem: `lab_grp`, not `YOUR_BASE:app:APPNAME:lab_grp`. The client puts
   the stem in front.
 - Usernames are read from the subject attribute `uid`, so your Grouper has to return it. Without it,
   `get_group_members` and the `get_users_by_...` methods give `None` in place of usernames. To use
   another attribute, change `USERNAME_ATTRIBUTE` in `grouper_client/grouper_client.py`.
-- Users are looked up by sending the username as Grouper's `subjectIdentifier`.
+- Grouper calls anything that can be in a group, person or not, a *subject*. A group can be a member of
+  another group. `get_group_members` then lists it by its group ID, with `None` for the username.
 - Methods raise `requests.HTTPError` when Grouper answers with an HTTP error, and other `requests`
   exceptions, such as `Timeout` and `ConnectionError`, when they can't get an answer. All of them are
   kinds of `requests.RequestException`.
@@ -120,7 +135,7 @@ Groups
   Grouper's full group dicts with `details=True`.
 - `get_group(group_name)`: Looks up a group. Returns Grouper's `WsFindGroupsResults`; the group is in
   its `groupResults` list, which is left out if there is no such group.
-- `get_group_id(group_name)`: Returns a group's uuid. Raises `KeyError` if there is no such group.
+- `get_group_id(group_name)`: Returns the group ID. Raises `KeyError` if there is no such group.
 - `group_exists(group_name)`: Returns whether a group exists.
 - `create_group(group_name)`: Creates a group. Returns `True` if it was created or already existed.
 - `delete_group(group_name)`: Deletes a group. Returns `True` if it was deleted or didn't exist.
@@ -131,22 +146,22 @@ Members
   members through another group. An unknown group raises `HTTPError`.
 - `is_user_in_group(group_name, username)`: Returns whether a user is a member, directly or through
   another group. An unknown user gives `False`; an unknown group raises `HTTPError`.
-- `add_members_to_group(group_name, member_usernames)`: Adds members, keeping the existing ones. Returns
+- `add_members_to_group(group_name, usernames)`: Adds members, keeping the existing ones. Returns
   a dict of username to `True` or `False`. An unknown group raises `HTTPError`. So does any unknown username,
   but **the others are still added**. To know who was added, add people one at a time or check
   `get_group_members` afterwards.
-- `remove_members_from_group(group_name, member_usernames)`: Removes direct members. Returns a dict of
+- `remove_members_from_group(group_name, usernames)`: Removes direct members. Returns a dict of
   username to `True` or `False`. It is also `True` for someone who wasn't a member or doesn't exist, and for
   someone who is still a member through another group. An unknown group raises `HTTPError`.
-- `get_groups_for_member(member_username)`: Returns Grouper's `WsGetGroupsResults` for a user. The groups
+- `get_groups_for_member(username)`: Returns Grouper's `WsGetGroupsResults` for a user. The groups
   are in `['results'][0]['wsGroups']`, and can be anywhere in Grouper, not only under the stem. An unknown
   user raises `HTTPError`.
 
 Users
 - `user_exists(username)`: Returns whether a user exists in Grouper. Raises `ValueError` if the username
   matches more than one.
-- `get_users_by_id(member_ids)`: Returns a list of the usernames for some subject IDs. Raises
-  `ValueError` if any isn't found or is repeated.
+- `get_users_by_id(subject_ids)`: Returns a dict of subject ID to username. Raises `ValueError` if any ID
+  isn't found or is repeated.
 - `get_users_by_username(usernames)`: Returns a list of the usernames, as Grouper has them. Raises
   `ValueError` if any isn't found or is repeated.
 

@@ -124,7 +124,7 @@ class TestAddMembersToGroup:
     def test_adding_a_member_succeeds_whether_or_not_they_were_one(self, grouper_answering, result_code):
         client = grouper_answering(member_results("WsAddMemberResults", result_code))
 
-        assert client.add_members_to_group("probe_grp", ["rtest01"]) == {"rtest01": True}
+        assert client.add_members_to_group("probe_grp", usernames=["rtest01"]) == {"rtest01": True}
         method, endpoint, payload = client.sent[0]
         assert (method, endpoint) == ("POST", "groups")
         assert payload == {
@@ -153,7 +153,7 @@ class TestRemoveMembersFromGroup:
     def test_removing_a_member_succeeds_whether_or_not_they_were_one(self, grouper_answering, result_code):
         client = grouper_answering(member_results("WsDeleteMemberResults", result_code, group_key="wsGroup"))
 
-        assert client.remove_members_from_group("probe_grp", ["rtest01"]) == {"rtest01": True}
+        assert client.remove_members_from_group("probe_grp", usernames=["rtest01"]) == {"rtest01": True}
         method, endpoint, payload = client.sent[0]
         assert (method, endpoint) == ("DELETE", "groups")
         assert payload == {

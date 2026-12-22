@@ -12,7 +12,7 @@ which groups they are in. With --write they are also added to the throwaway grou
 use your own username. They needn't be in --group.
 
 --group is an existing group, without the stem, that has people in it. It is only ever read, even with
---write: the checks look it up, list its members, and look up one of those members by ID. That member is
+--write: the checks look it up, list its members, and look up one of those members by subject ID. That member is
 whoever Grouper lists first, not --member. Without --group, these checks are left out.
 
     python -m grouper_client.probe --member jdoe01 --write zz_grouper_probe
@@ -170,7 +170,9 @@ def check_group(checks, client, group):
         return
     subject_id, username = person
     checks.expect(
-        "get_users_by_id: a member's ID gives their username", lambda: client.get_users_by_id([subject_id]), [username]
+        "get_users_by_id: a member's subject ID gives their username",
+        lambda: client.get_users_by_id([subject_id]),
+        {subject_id: username},
     )
     checks.expect("is_user_in_group: a member", lambda: client.is_user_in_group(group, username), True)
     checks.expect(

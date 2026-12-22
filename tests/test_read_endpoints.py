@@ -171,7 +171,7 @@ class TestGetGroupsForMember:
         }
         client = grouper_answering(response)
 
-        results = client.get_groups_for_member("kpark12")
+        results = client.get_groups_for_member(username="kpark12")
 
         assert [group["extension"] for group in results["results"][0]["wsGroups"]] == ["lab_grp", "other_grp"]
         method, endpoint, payload = client.sent[0]

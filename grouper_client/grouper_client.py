@@ -88,7 +88,13 @@ class GrouperClient(AbstractClient):
         - token (str): The current JWT token, or None before the first request.
         - refresh_token (str): A placeholder for refresh tokens (not used in this implementation).
 
-    Group names are given without the stem: 'lab_grp', not 'RTGID:app:Deploy:lab_grp'.
+    The same names mean the same things in every method:
+        - username: a person's login name, such as 'edover02'. At Tufts, their UTLN. Grouper keeps it in
+          an attribute called uid, which is not the numeric Unix UID.
+        - subject ID: Grouper's fixed identifier for a person. Not their username, Unix UID or AD SID,
+          nor what Grouper calls a member ID.
+        - group_name: a group's name without the stem: 'lab_grp', not 'RTGID:app:Deploy:lab_grp'.
+        - group ID: Grouper's uuid for a group. Not its Unix GID or AD SID.
 
     Any method that calls Grouper raises requests' HTTPError if Grouper answers with an HTTP error, and
     requests' other exceptions, such as Timeout, if it can't get an answer. A group or user that doesn't
@@ -100,14 +106,14 @@ class GrouperClient(AbstractClient):
         - get_group_members: Retrieves the members of a specific group.
         - is_user_in_group: Checks if a specific user is a member of a given group.
         - get_group: Retrieves Grouper's results from looking up a group by name.
-        - get_group_id: Retrieves the unique ID of a specific group.
+        - get_group_id: Retrieves the group ID (Grouper's uuid) of a specific group.
         - group_exists: Checks if a specific group exists.
         - add_members_to_group: Adds members to a specific group.
         - get_groups_for_member: Retrieves the groups a specific member belongs to.
         - remove_members_from_group: Removes members from a specific group.
         - member_outcomes: Reads which members were added or removed from Grouper's results.
         - read_username: Reads a username from a subject's uid attribute.
-        - get_users_by_id: Retrieves the usernames of users, by subject ID.
+        - get_users_by_id: Retrieves the usernames that go with subject IDs.
         - get_users_by_username: Looks users up by username, checking that all of them exist.
         - user_exists: Checks if a specific user exists in Grouper.
         - create_group: Creates a new group.
@@ -194,8 +200,8 @@ class GrouperClient(AbstractClient):
         """
         Returns the members of the given group, both direct and through other groups.
         :param group_name: The name of the group to return members from.
-        :return: A dict of members in the group. keys are member ids, values are usernames, or None
-            for a member without a uid attribute. Members Grouper can't resolve are left out.
+        :return: A dict of subject ID to username, or to None for a member without a username, such
+            as another group. Members Grouper can't resolve are left out.
         :raises requests.HTTPError: If the group doesn't exist.
         """
         payload = GetGroupMembersRequest(
@@ -211,7 +217,7 @@ class GrouperClient(AbstractClient):
         """
         Handles the response from the Grouper API for group members.
         :param response: The response from the Grouper API.
-        :return: A dictionary of members in the group. keys are member ids, values are usernames.
+        :return: A dict of subject ID to username.
         """
         results = response['WsGetMembersResults']['results']
         if len(results) == 0 or 'wsSubjects' not in results[0]:
@@ -264,9 +270,9 @@ class GrouperClient(AbstractClient):
 
     def get_group_id(self, group_name):
         """
-        Returns the group id for the given group name.
-        :param group_name: The name of the group to return the id for.
-        :return: The group id (Grouper's uuid) for the given group name.
+        Returns the group ID for the given group name.
+        :param group_name: The name of the group to return the ID for.
+        :return: The group ID: Grouper's uuid for the group, not its Unix GID or AD SID.
         :raises KeyError: If the group doesn't exist.
         """
         return self.get_group(group_name)['groupResults'][0]['uuid']
@@ -284,12 +290,12 @@ class GrouperClient(AbstractClient):
         except KeyError:
             return False
 
-    def add_members_to_group(self, group_name, member_usernames: list):
+    def add_members_to_group(self, group_name, usernames: list):
         """
         Adds members to a specific group, keeping its existing members.
 
         :param group_name: The name of the group.
-        :param member_usernames: A list of member usernames to add.
+        :param usernames: A list of the usernames to add.
         :return: A dict of username to whether the member was added. Someone who was already a
             member counts as added.
         :raises requests.HTTPError: If the group, or any of the users, doesn't exist. With an
@@ -299,7 +305,7 @@ class GrouperClient(AbstractClient):
         payload = AddMembersRequest(
             WsRestAddMemberRequest=WsRestAddMemberRequest(
                 wsGroupLookup={"groupName": self.get_qualified_groupname(group_name)},
-                subjectLookups=[{"subjectIdentifier": m} for m in member_usernames],
+                subjectLookups=[{"subjectIdentifier": m} for m in usernames],
                 replaceAllExisting=False
         ))
 
@@ -316,33 +322,33 @@ class GrouperClient(AbstractClient):
             raise ValueError(f"Unexpected response from Grouper when adding members to group: {response}")
         return GrouperClient.member_outcomes(response['WsAddMemberResults']['results'])
 
-    def get_groups_for_member(self, member_username):
+    def get_groups_for_member(self, username):
         """
         Retrieves the groups a specific member belongs to.
 
         The groups can be anywhere in Grouper, not only under the stem, and include those the member
         is in through another group.
 
-        :param member_username: The username of the member.
+        :param username: The username of the user.
         :return: Grouper's WsGetGroupsResults, a dict. The groups are in ['results'][0]['wsGroups'].
         :raises requests.HTTPError: If the user doesn't exist.
         """
         payload = GetGroupsForUserRequest(
             WsRestGetGroupsRequest=WsRestGetGroupsRequest(
-                subjectLookups=[{"subjectIdentifier": member_username}],
+                subjectLookups=[{"subjectIdentifier": username}],
                 subjectAttributeNames=["description"]
         ))
 
         resp = self._send_post_request("subjects", payload.model_dump(exclude_unset=True))['WsGetGroupsResults']
         return resp
 
-    def remove_members_from_group(self, group_name, member_usernames: list):
+    def remove_members_from_group(self, group_name, usernames: list):
         """
         Removes members from a specific group. Only direct memberships are removed: someone who is
         also a member through another group stays one, though Grouper still reports success.
 
         :param group_name: The name of the group.
-        :param member_usernames: A list of member usernames to remove.
+        :param usernames: A list of the usernames to remove.
         :return: A dict of username to whether the removal succeeded. Someone who wasn't a member,
             or doesn't exist, counts as removed.
         :raises requests.HTTPError: If the group doesn't exist.
@@ -350,7 +356,7 @@ class GrouperClient(AbstractClient):
         payload = RemoveMembersRequest(
             WsRestDeleteMemberRequest=WsRestDeleteMemberRequest(
                 wsGroupLookup={"groupName": self.get_qualified_groupname(group_name)},
-                subjectLookups=[{"subjectIdentifier": m} for m in member_usernames]
+                subjectLookups=[{"subjectIdentifier": m} for m in usernames]
         ))
 
         resp = self._send_delete_request("groups", payload.model_dump(exclude_unset=True))
@@ -372,7 +378,7 @@ class GrouperClient(AbstractClient):
         :param results: The response's results, one per member.
         :return: A dict of username to whether the change succeeded. Grouper counts a change that
             was already in place (SUCCESS_ALREADY_EXISTED, SUCCESS_WASNT_IMMEDIATE) as a success.
-            A member it couldn't find has no identifierLookup; its subject id is the lookup instead.
+            A member it couldn't find has no identifierLookup; its id is the username asked for instead.
         """
         outcomes = {}
         for result in results:
@@ -397,41 +403,40 @@ class GrouperClient(AbstractClient):
             return None
         return (attribute_values[index] or "").strip() or None
 
-    def get_users_by_id(self, member_ids):
+    def get_users_by_id(self, subject_ids):
         """
-        Retrieves the usernames of specific users.
+        Retrieves the usernames that go with some subject IDs.
 
-        :param member_ids: A list of subject IDs, without repeats.
-        :return: A list of usernames for the provided member IDs, with None for a user without a
-            uid attribute.
-        :raises ValueError: If not all members are found in Grouper, or an ID is repeated.
+        :param subject_ids: A list of subject IDs, without repeats, as get_group_members gives them.
+        :return: A dict of subject ID to username, or to None for a user without a uid attribute.
+        :raises ValueError: If any ID isn't found in Grouper, or is repeated.
         """
         payload = GetUsersRequest(
             WsRestGetSubjectsRequest=WsRestGetSubjectsRequest(
                 includeSubjectDetail=False,
-                wsSubjectLookups=[{"subjectId": m} for m in member_ids],
+                wsSubjectLookups=[{"subjectId": i} for i in subject_ids],
                 subjectAttributeNames=[USERNAME_ATTRIBUTE],
         ))
 
         r = self._send_post_request("subjects", payload.model_dump(exclude_unset=True))
-        subject_list = self.__handle_get_users_response(r)
-        return self.__extract_and_validate_users_found(subject_list, member_ids)
+        users = self.__handle_get_users_response(r)
+        self.__check_all_users_found(users, subject_ids)
+        return users
     
     def __handle_get_users_response(self, response):
         """
         Handles the response from the Grouper API for user details.
         :param response: The response from the Grouper API.
-        :return: A dictionary of users. keys are user ids, values are usernames.
+        :return: A dict of subject ID to username.
         """
         resp = response['WsGetSubjectsResults']['wsSubjects']
         attribute_names = response['WsGetSubjectsResults'].get('subjectAttributeNames')
         return {i['id']: GrouperClient.read_username(i.get('attributeValues'), attribute_names)
                 for i in resp if i['resultCode'] == 'SUCCESS'}
     
-    def __extract_and_validate_users_found(self, subject_list, member_ids):
-        if len(subject_list.items()) != len(member_ids):
-            raise ValueError(f"Not all members were found in grouper: {subject_list}")
-        return list(subject_list.values())
+    def __check_all_users_found(self, users, lookups):
+        if len(users) != len(lookups):
+            raise ValueError(f"Not all members were found in grouper: {users}")
 
     def get_users_by_username(self, usernames):
         """
@@ -440,10 +445,11 @@ class GrouperClient(AbstractClient):
         :param usernames: A list of usernames, without repeats.
         :return: A list of the users' usernames as Grouper has them, with None for a user without a
             uid attribute.
-        :raises ValueError: If not all members are found in Grouper, or a username is repeated.
+        :raises ValueError: If any username isn't found in Grouper, or is repeated.
         """
-        subject_list = self.__handle_get_users_response(self.__look_up_usernames(usernames))
-        return self.__extract_and_validate_users_found(subject_list, usernames)
+        users = self.__handle_get_users_response(self.__look_up_usernames(usernames))
+        self.__check_all_users_found(users, usernames)
+        return list(users.values())
 
     def __look_up_usernames(self, usernames):
         """
