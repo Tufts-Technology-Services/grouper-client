@@ -20,6 +20,17 @@ Much of this will be provided by your Grouper administrator.
 See https://spaces.at.internet2.edu/spaces/Grouper/pages/207650892/Grouper+web+services+-+authentication+-+self-service+JWT 
 for more details on setting up JWT authentication to Grouper. Note that this client will handle the JWT token generation for you.
 
+### If your key can't be parsed
+The private key must be an unencrypted RSA key in PEM format. If the client raises
+`InvalidKeyError: Could not parse the provided public key` (it says "public", but means your private key),
+the key's label may not match its format. Some keys are in PKCS#8 format but labelled as PKCS#1, which
+`cryptography` 45 and later reject.
+
+Look at the first and last lines of the key file. If their labels include the word `RSA`, make a copy of
+the file, remove `RSA` and the space after it from both lines, and point `GROUPER_KEY_PATH` at the copy.
+Leave the dashes and everything else as they are. If that doesn't help, the label wasn't the problem: go
+back to the original file.
+
 ## Installation
 
 You can install the package using pip:
